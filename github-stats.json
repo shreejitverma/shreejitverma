@@ -1,0 +1,75 @@
+{
+  "generatedAt": "2026-12-05T13:06:40+00:00",
+  "memberSince": 2017,
+  "lastYear": {
+    "contributions": 5326,
+    "commits": 4732,
+    "pullRequests": 463,
+    "reviews": 0,
+    "issues": 63,
+    "repositoriesContributedTo": 37,
+    "restrictedContributions": 0
+  },
+  "streak": {
+    "current": 36,
+    "longest": 36
+  },
+  "pullRequests": {
+    "merged": 457,
+    "open": 0,
+    "closed": 7
+  },
+  "repositories": {
+    "public": 65,
+    "stars": 228,
+    "forks": 95
+  },
+  "followers": 94,
+  "languages": [
+    {
+      "name": "Python",
+      "color": "#3572A5",
+      "share": 0.6766
+    },
+    {
+      "name": "JavaScript",
+      "color": "#f1e05a",
+      "share": 0.1027
+    },
+    {
+      "name": "TypeScript",
+      "color": "#3178c6",
+      "share": 0.1002
+    },
+    {
+      "name": "Shell",
+      "color": "#89e051",
+      "share": 0.0531
+    },
+    {
+      "name": "C++",
+      "color": "#f34b7d",
+      "share": 0.0469
+    },
+    {
+      "name": "C",
+      "color": "#555555",
+      "share": 0.0096
+    },
+    {
+      "name": "Java",
+      "color": "#b07219",
+      "share": 0.0039
+    },
+    {
+      "name": "Verilog",
+      "color": "#b2b7f8",
+      "share": 0.0017
+    },
+    {
+      "name": "Other",
+      "color": null,
+      "share": 0.0054
+    }
+  ]
+}
