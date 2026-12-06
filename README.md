@@ -31,6 +31,11 @@ Overview and reading routes by role: [shreejitverma.com/open-source](https://www
 | [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Quant-Prep?style=social)](https://github.com/shreejitverma/The-Quant-Prep) | **[The Quant Prep](https://github.com/shreejitverma/The-Quant-Prep)** ([overview](https://www.shreejitverma.com/open-source/the-quant-prep)) | A self-tracking preparation system for quant trader, researcher, developer, and risk interviews: **292 topics**, **6,264 question cards**, **18 firm guides** (Jane Street, Citadel, HRT, Optiver, Two Sigma, and more), a C++20 order book, ITCH 5.0 feed handler, and FRTB code, with CI-checked numbers and sanitizer-clean C++. |
 | [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Distinguished-Engineer?style=social)](https://github.com/shreejitverma/The-Distinguished-Engineer) | **[The Distinguished Engineer](https://github.com/shreejitverma/The-Distinguished-Engineer)** ([overview](https://www.shreejitverma.com/open-source/the-distinguished-engineer)) | A runnable curriculum from junior to distinguished engineer: **6,800 solved DSA problems**, a **129-note low-latency trading systems** vault (kernel bypass, matching engines, FPGAs), **14 volumes on agentic AI** and MCP, **16 on cloud AI**, and system design. |
 
+Earlier learning archives, kept public as a record of my study work rather than curated knowledge bases:
+
+- [The-Data-Scientist](https://github.com/shreejitverma/The-Data-Scientist) (2022-2023): My data science coursework: exercise solutions from the Codecademy Data Scientist path and DataCamp courses, tutorial series I worked through, and reference notebooks collected from other open-source repositories.
+- [The-Data-Engineer](https://github.com/shreejitverma/The-Data-Engineer) (2022): My solutions to 14 DataCamp SQL courses on SQL Server and PostgreSQL.
+
 ---
 
 ## Education

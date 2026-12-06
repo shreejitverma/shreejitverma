@@ -80,6 +80,44 @@ test.describe('Open-source knowledge bases', () => {
     });
   }
 
+  // Learning archives are study records, not knowledge bases (2026-12-06
+  // decision): listed apart on the hub, linked straight to GitHub, with no
+  // page, home-page card, or structured-data entry of their own, and each
+  // description names the course material it holds.
+  const ARCHIVES = [
+    { name: 'The Data Scientist', repo: 'https://github.com/shreejitverma/The-Data-Scientist', slug: 'the-data-scientist', source: 'Codecademy' },
+    { name: 'The Data Engineer', repo: 'https://github.com/shreejitverma/The-Data-Engineer', slug: 'the-data-engineer', source: 'DataCamp' },
+  ];
+
+  test('hub lists the learning archives apart from the knowledge bases', async ({ page, request }) => {
+    await page.goto('/open-source');
+    const section = page.locator('section[aria-labelledby="learning-archives"]');
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText('Learning archives');
+    for (const { name, repo, slug, source } of ARCHIVES) {
+      const card = section.locator('li', { has: page.getByRole('heading', { level: 3, name }) });
+      await expect(card.locator(`a[href="${repo}"]`)).toHaveCount(1);
+      await expect(card).toContainText(source);
+      await expect(page.locator(`a[href="/open-source/${slug}"]`)).toHaveCount(0);
+      expect((await request.get(`/open-source/${slug}`)).status()).toBe(404);
+    }
+    // The section comes after the author panel, so "written and maintained by" never reads as covering it.
+    const order = await page.evaluate(() => {
+      const author = document.querySelector('[aria-label="About the author"]');
+      const archives = document.querySelector('section[aria-labelledby="learning-archives"]');
+      return author && archives ? author.compareDocumentPosition(archives) & Node.DOCUMENT_POSITION_FOLLOWING : 0;
+    });
+    expect(order).toBeTruthy();
+    const collection = (await ldNodes(page)).find((n) => hasType(n, 'CollectionPage'));
+    expect(JSON.stringify(collection)).not.toContain('The-Data-');
+
+    await page.goto('/');
+    for (const { repo } of ARCHIVES) await expect(page.locator(`#open-source a[href="${repo}"]`)).toHaveCount(0);
+
+    const llms = await (await request.get('/llms.txt')).text();
+    expect(llms).toContain('Learning archives');
+    for (const { repo } of ARCHIVES) expect(llms).toContain(repo);
+  });
+
   test('unknown repository slugs are not found', async ({ request }) => {
     expect((await request.get('/open-source/not-a-repository')).status()).toBe(404);
   });
