@@ -24,9 +24,21 @@ export const AGENT_PATHS = {
   did: '/.well-known/did.json',
   openapi: '/openapi.json',
   search: '/api/search',
+  agentSearch: '/.well-known/search',
   resumeJson: '/resume.json',
   llms: '/llms.txt',
   llmsFull: '/llms-full.txt',
+} as const;
+
+// Search for Agents (https://developers.cloudflare.com/ai-search/how-to/search-for-agents/):
+// a Markdown search endpoint advertised in every page's <head> as
+// `agent:*` meta tags and in every Markdown page's front matter.
+export const AGENT_SEARCH = {
+  instructions:
+    'Use this search API to find facts about Shreejit Verma (experience, projects, research, skills, education, writing) ' +
+    'with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown with source URLs.',
+  method: 'GET',
+  documentation: 'https://developers.cloudflare.com/ai-search/how-to/search-for-agents/',
 } as const;
 
 // CORS for public, read-only, credential-free endpoints: any origin may read

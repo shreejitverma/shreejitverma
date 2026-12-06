@@ -9,6 +9,7 @@
 import { NodeHtmlMarkdown } from 'node-html-markdown';
 import { parse, TextNode, type HTMLElement } from 'node-html-parser';
 import { SITE_URL } from '../profile';
+import { AGENT_SEARCH_FIELDS } from './agent-search';
 import type { SitePage } from './pages';
 import { signedBotHeaders } from './web-bot-auth';
 
@@ -93,7 +94,9 @@ function frontmatter(page: SitePage): string {
     ['author', 'Shreejit Verma'],
   ];
   const lines = fields.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
-  return `---\n${lines.join('\n')}\n---`;
+  // Search for Agents advertisement (see agent-search.ts).
+  const agent = ['agent:', ...AGENT_SEARCH_FIELDS.map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)];
+  return `---\n${[...lines, ...agent].join('\n')}\n---`;
 }
 
 export class PageFetchError extends Error {}

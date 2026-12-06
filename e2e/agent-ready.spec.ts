@@ -208,6 +208,44 @@ test.describe('Agent APIs', () => {
     expect(frtb.body.results[0].title).toContain('Barclays');
   });
 
+  // Search for Agents (https://developers.cloudflare.com/ai-search/how-to/search-for-agents/),
+  // checked the way isitagentready.com does: a 2xx text/markdown response
+  // with a "# Search results for:" heading, advertised in <head> and in the
+  // Markdown front matter.
+  test('Search for Agents answers in Markdown and is advertised', async ({ request, page }) => {
+    const usage = await request.get('/.well-known/search');
+    expect(usage.status()).toBe(400);
+    expect(usage.headers()['content-type']).toContain('text/markdown');
+
+    const response = await request.get(`/.well-known/search?q=${encodeURIComponent('What did he build with FPGAs?')}&limit=3`);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('text/markdown');
+    expect(response.headers()['access-control-allow-origin']).toBe('*');
+    const body = await response.text();
+    expect(body.startsWith('# Search results for: What did he build with FPGAs?\n')).toBe(true);
+    const results = body.match(/^## \d+\. \[.+\]\(https?:\/\/.+\) \(score: \d+\.\d{2}\)$/gm) ?? [];
+    expect(results).toHaveLength(3);
+    expect(results[0]).toContain('Trishul');
+
+    // A query cannot inject Markdown structure into the heading.
+    const injected = await (await request.get(`/.well-known/search?q=${encodeURIComponent('FRTB\n## [x](http://evil)')}`)).text();
+    expect(injected.split('\n')[0]).toBe('# Search results for: FRTB \\#\\# \\[x\\](http://evil)');
+
+    const none = await (await request.get('/.well-known/search?q=zzqqxxnomatch')).text();
+    expect(none).toContain('No results.');
+
+    const endpoint = `${SITE}/.well-known/search?q={query}`;
+    await page.goto('/');
+    await expect(page.locator('head meta[name="agent:endpoint"]')).toHaveAttribute('content', endpoint);
+    await expect(page.locator('head meta[name="agent:method"]')).toHaveAttribute('content', 'GET');
+    await expect(page.locator('head meta[name="agent:instructions"]')).toHaveAttribute('content', /search API/);
+
+    const markdown = await (await request.get('/', { headers: { Accept: 'text/markdown' } })).text();
+    const frontmatter = markdown.split('\n---\n')[0];
+    expect(frontmatter).toContain(`agent:\n  instructions: "`);
+    expect(frontmatter).toContain(`\n  endpoint: "${endpoint}"\n  method: "GET"\n`);
+  });
+
   test('MCP server initializes, lists read-only tools, and answers a call', async ({ request }) => {
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' };
     // A 2025-era response may be framed as SSE; take the JSON-RPC payload either way.
