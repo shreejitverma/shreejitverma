@@ -3,8 +3,15 @@ import type { ConsoleMessage } from '@playwright/test';
 export const SITE = 'https://www.shreejitverma.com';
 
 // The server under test: `next start` by default, or any running deployment
-// (e.g. the Worker from `npm run cf:preview`) through E2E_BASE_URL.
+// (e.g. the Worker from `npm run cf:preview`) through E2E_BASE_URL. Specs that
+// write state run only when it is a loopback host (TARGETS_LOOPBACK).
 export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
+
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// True for a server on this machine (`next start`, `wrangler dev`), false for a
+// deployment behind Cloudflare's edge.
+export const TARGETS_LOOPBACK = LOOPBACK_HOSTNAMES.has(new URL(BASE_URL).hostname);
 
 export const ARTICLES: { path: string; published: string }[] = [
   { path: '/writing/frtb-for-engineers', published: '2026-10-09' },

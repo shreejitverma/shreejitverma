@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ARTICLES, PAGES, SITE } from './helpers';
+import { ARTICLES, PAGES, SITE, TARGETS_LOOPBACK } from './helpers';
 
 // Crawl efficiency: honest sitemap dates, revalidation with 304s, and the
 // Atom feed. XML is parsed with the browser's DOMParser so assertions are
@@ -41,16 +41,16 @@ test.describe('Sitemap dates', () => {
 });
 
 test.describe('Revalidation', () => {
-  const opaqueTag = (etag: string) => (process.env.E2E_BASE_URL ? etag.replace(/^W\//, '') : etag);
+  const opaqueTag = (etag: string) => (TARGETS_LOOPBACK ? etag : etag.replace(/^W\//, ''));
 
   for (const path of ['/resume.json', '/llms.txt', '/mcp/server-card', '/.well-known/agent-card.json', '/index.md']) {
     test(`${path} answers a matching If-None-Match with 304 and no body`, async ({ request }) => {
       const first = await request.get(path);
       expect(first.status()).toBe(200);
-      // The site sends a strong tag. Against an external deployment,
-      // Cloudflare's edge weakens it (W/) when it compresses the response,
-      // which is correct (RFC 9110 8.8.1), so there the opaque tag is compared
-      // with any W/ prefix removed; locally the tag must stay strong.
+      // The site sends a strong tag. Against a deployment behind Cloudflare,
+      // the edge weakens it (W/) when it compresses the response, which is
+      // correct (RFC 9110 8.8.1), so there the opaque tag is compared with any
+      // W/ prefix removed; on a loopback host the tag must stay strong.
       const etag = opaqueTag(first.headers()['etag']);
       expect(etag).toMatch(/^"[\w-]+"$/);
 
