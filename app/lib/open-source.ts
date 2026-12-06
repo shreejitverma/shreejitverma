@@ -277,15 +277,14 @@ export const COMBINED_PATHS: KbPath[] = [
 // curricula: most of the material is exercise solutions to third-party
 // courses and saved tutorial notebooks, so each description names its
 // sources, no license or authorship is claimed for them, and they get no
-// page of their own. Facts checked against the repository trees on
-// 2026-12-06.
+// page of their own. Descriptions checked against the repository trees on
+// 2026-12-06; `years` comes from each repository's content commit history.
 
 export interface LearningArchive {
   name: string;
   repoName: string; // GitHub repository name under GITHUB_LOGIN
-  years: string; // when the study work was done
+  years: string; // span of the repository's content commits
   description: string;
-  covers: string[];
 }
 
 export const LEARNING_ARCHIVES: LearningArchive[] = [
@@ -296,14 +295,12 @@ export const LEARNING_ARCHIVES: LearningArchive[] = [
     description:
       'My data science coursework: exercise solutions from the Codecademy Data Scientist path and DataCamp courses, ' +
       'tutorial series I worked through, and reference notebooks collected from other open-source repositories.',
-    covers: ['Python and pandas', 'Statistics and hypothesis testing', 'Machine learning', 'Deep learning', 'NLP', 'Time series', 'SQL'],
   },
   {
     name: 'The Data Engineer',
     repoName: 'The-Data-Engineer',
     years: '2022',
     description: 'My solutions to 14 DataCamp SQL courses on SQL Server and PostgreSQL.',
-    covers: ['Window functions', 'Query performance', 'Database design', 'Transactions and error handling', 'Recursive queries', 'Triggers'],
   },
 ];
 

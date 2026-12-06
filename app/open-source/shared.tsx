@@ -79,11 +79,6 @@ export function LearningArchives({ archives, stats }: { archives: LearningArchiv
                 <span className='text-xs font-mono text-muted-foreground shrink-0'>{archive.years}</span>
               </div>
               <p className='text-sm leading-relaxed mb-3'>{archive.description}</p>
-              <ul className='flex flex-wrap gap-1.5 mb-3' aria-label={`${archive.name} topics`}>
-                {archive.covers.map((topic) => (
-                  <li key={topic} className='text-xs px-2 py-0.5 rounded border border-border'>{topic}</li>
-                ))}
-              </ul>
               {repo && (
                 <p className='mt-auto inline-flex gap-4 text-xs font-mono text-muted-foreground'>
                   <span className='inline-flex items-center gap-1'><Star className='w-3.5 h-3.5' aria-hidden='true' /> {formatCount(repo.stars)}</span>
