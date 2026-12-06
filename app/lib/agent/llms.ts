@@ -6,7 +6,7 @@ import { AGENT_PATHS, CONTENT_SIGNAL } from './constants';
 import { absoluteUrl } from './knowledge';
 import { renderPageMarkdown } from './markdown';
 import { markdownPath, SITE_PAGES } from './pages';
-import { KNOWLEDGE_BASES, kbPath, repoUrl } from '../open-source';
+import { KNOWLEDGE_BASES, LEARNING_ARCHIVES, kbPath, repoUrl } from '../open-source';
 
 export function llmsTxt(): string {
   const [current, previous] = EXPERIENCE;
@@ -29,6 +29,10 @@ ${SITE_PAGES.map((page) => `- [${page.title}](${url(markdownPath(page.path))}): 
 ## Open source
 
 ${KNOWLEDGE_BASES.map((kb) => `- [${kb.name}](${repoUrl(kb)}) (MIT, since ${kb.since}; [overview](${url(markdownPath(kbPath(kb)))})): ${kb.tagline} ${kb.stats.map((s) => `${s.value} ${s.label}`).join('; ')}.`).join('\n')}
+
+Learning archives (earlier study work, not curated knowledge bases; most material belongs to the courses named):
+
+${LEARNING_ARCHIVES.map((archive) => `- [${archive.name}](${repoUrl(archive)}) (${archive.years}): ${archive.description}`).join('\n')}
 
 ## Machine-readable
 

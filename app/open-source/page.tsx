@@ -5,10 +5,10 @@ import SiteNav from '@/app/components/SiteNav';
 import SiteFooter from '@/app/components/SiteFooter';
 import KnowledgeBaseCard from '@/app/components/KnowledgeBaseCard';
 import { formatCount } from '@/app/lib/github';
-import { COMBINED_PATHS, KNOWLEDGE_BASES, OPEN_SOURCE_PATH, getAllRepoStats, repoUrl } from '@/app/lib/open-source';
+import { COMBINED_PATHS, KNOWLEDGE_BASES, LEARNING_ARCHIVES, OPEN_SOURCE_PATH, getAllRepoStats, getArchiveRepoStats, repoUrl } from '@/app/lib/open-source';
 import { socialMetadata } from '@/app/lib/seo';
 import { openSourceGraph } from '@/app/lib/structured-data';
-import { AuthorPanel, PathList, panel } from './shared';
+import { AuthorPanel, LearningArchives, PathList, panel } from './shared';
 
 const title = 'Open-Source Knowledge Bases for Quant Finance, Low-Latency C++, and Agentic AI';
 const description =
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 export default async function OpenSource() {
-  const stats = await getAllRepoStats();
+  const [stats, archiveStats] = await Promise.all([getAllRepoStats(), getArchiveRepoStats()]);
   const loaded = KNOWLEDGE_BASES.filter((kb) => stats[kb.slug]);
   const totals = loaded.length === KNOWLEDGE_BASES.length
     ? loaded.reduce((sum, kb) => ({ stars: sum.stars + stats[kb.slug].stars, forks: sum.forks + stats[kb.slug].forks }), { stars: 0, forks: 0 })
@@ -113,6 +113,8 @@ export default async function OpenSource() {
         </section>
 
         <AuthorPanel />
+
+        <LearningArchives archives={LEARNING_ARCHIVES} stats={archiveStats} />
       </main>
       <SiteFooter />
     </>
