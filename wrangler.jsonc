@@ -17,6 +17,10 @@
   // so deleting a route is an instant rollback. The apex redirects to www
   // (next.config.ts). The zone's AI Crawl Control and pay per crawl rules run
   // before the Worker.
+  // Served only on the routes below: no *.workers.dev copy or per-version
+  // preview URLs, so search engines never index a duplicate of the site.
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     { "pattern": "www.shreejitverma.com/*", "zone_name": "shreejitverma.com" },
     { "pattern": "shreejitverma.com/*", "zone_name": "shreejitverma.com" }

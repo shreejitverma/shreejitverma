@@ -45,13 +45,16 @@ test.describe('Revalidation', () => {
     test(`${path} answers a matching If-None-Match with 304 and no body`, async ({ request }) => {
       const first = await request.get(path);
       expect(first.status()).toBe(200);
-      const etag = first.headers()['etag'];
+      // The site sends a strong tag. Cloudflare's edge weakens it (W/) when
+      // it compresses the response, which is correct (RFC 9110 8.8.1), so
+      // the opaque tag is compared with any W/ prefix removed.
+      const etag = first.headers()['etag'].replace(/^W\//, '');
       expect(etag).toMatch(/^"[\w-]+"$/);
 
       const again = await request.get(path, { headers: { 'If-None-Match': etag } });
       expect(again.status()).toBe(304);
       expect((await again.body()).length).toBe(0);
-      expect(again.headers()['etag']).toBe(etag);
+      expect(again.headers()['etag'].replace(/^W\//, '')).toBe(etag);
       expect(again.headers()['content-type']).toBeUndefined();
 
       // A weak form of the same tag from an intermediary still matches (RFC 9110 13.1.2).
