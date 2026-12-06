@@ -61,7 +61,10 @@ jobs:
       - run: printf 'AUTH_EPHEMERAL=1\n' > .dev.vars
       - name: Start the Worker
         run: |
-          npx opennextjs-cloudflare preview > worker.log 2>&1 &
+          # Keep the real local origin: by default wrangler dev infers it from
+          # wrangler.jsonc routes and rewrites the site's absolute URLs in
+          # response headers (canonical Link, WWW-Authenticate) to localhost.
+          npx opennextjs-cloudflare preview -- --infer-origin-from-routes=false > worker.log 2>&1 &
           for _ in $(seq 1 90); do
             curl -fsS -o /dev/null http://localhost:8787/ && exit 0
             sleep 2
