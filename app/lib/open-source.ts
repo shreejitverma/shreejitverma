@@ -271,6 +271,42 @@ export const COMBINED_PATHS: KbPath[] = [
   { role: 'Quant risk and strats', route: 'The Quant Prep for derivatives, fixed income, XVA, Basel and FRTB, and pricing and risk systems.' },
 ];
 
+// ---------------------------------------------------------------------------
+// Learning archives: earlier public repositories of my own study work, kept
+// as a record. Unlike the knowledge bases above they are not authored
+// curricula: most of the material is exercise solutions to third-party
+// courses and saved tutorial notebooks, so each description names its
+// sources, no license or authorship is claimed for them, and they get no
+// page of their own. Facts checked against the repository trees on
+// 2026-12-06.
+
+export interface LearningArchive {
+  name: string;
+  repoName: string; // GitHub repository name under GITHUB_LOGIN
+  years: string; // when the study work was done
+  description: string;
+  covers: string[];
+}
+
+export const LEARNING_ARCHIVES: LearningArchive[] = [
+  {
+    name: 'The Data Scientist',
+    repoName: 'The-Data-Scientist',
+    years: '2022-2023',
+    description:
+      'My data science coursework: exercise solutions from the Codecademy Data Scientist path and DataCamp courses, ' +
+      'tutorial series I worked through, and reference notebooks collected from other open-source repositories.',
+    covers: ['Python and pandas', 'Statistics and hypothesis testing', 'Machine learning', 'Deep learning', 'NLP', 'Time series', 'SQL'],
+  },
+  {
+    name: 'The Data Engineer',
+    repoName: 'The-Data-Engineer',
+    years: '2022',
+    description: 'My solutions to 14 DataCamp SQL courses on SQL Server and PostgreSQL.',
+    covers: ['Window functions', 'Query performance', 'Database design', 'Transactions and error handling', 'Recursive queries', 'Triggers'],
+  },
+];
+
 export const kbPath = (kb: Pick<KnowledgeBase, 'slug'>) => `${OPEN_SOURCE_PATH}/${kb.slug}`;
 export const repoUrl = (kb: Pick<KnowledgeBase, 'repoName'>) => `https://github.com/${GITHUB_LOGIN}/${kb.repoName}`;
 
@@ -333,5 +369,12 @@ export async function getRepoStats(kb: Pick<KnowledgeBase, 'repoName'>): Promise
 // numbers could not be loaded.
 export async function getAllRepoStats(): Promise<Record<string, RepoStats>> {
   const entries = await Promise.all(KNOWLEDGE_BASES.map(async (kb) => [kb.slug, await getRepoStats(kb)] as const));
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, RepoStats] => entry[1] !== null));
+}
+
+// Stats for every learning archive, keyed by repository name; a missing key
+// means the numbers could not be loaded.
+export async function getArchiveRepoStats(): Promise<Record<string, RepoStats>> {
+  const entries = await Promise.all(LEARNING_ARCHIVES.map(async (archive) => [archive.repoName, await getRepoStats(archive)] as const));
   return Object.fromEntries(entries.filter((entry): entry is readonly [string, RepoStats] => entry[1] !== null));
 }

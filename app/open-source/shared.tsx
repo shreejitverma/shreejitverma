@@ -1,8 +1,9 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, Mail } from 'lucide-react';
+import { ArrowRight, ExternalLink, GitFork, Mail, Star } from 'lucide-react';
 import { CONTACT, HEADLINE } from '@/app/lib/profile';
-import type { KbPath } from '@/app/lib/open-source';
+import { formatCount } from '@/app/lib/github';
+import { repoUrl, type KbPath, type LearningArchive, type RepoStats } from '@/app/lib/open-source';
 
 export const panel = 'rounded-2xl bg-card/40 dark:bg-card border border-border';
 
@@ -49,5 +50,50 @@ export function AuthorPanel() {
         </div>
       </div>
     </aside>
+  );
+}
+
+// Earlier study repositories, listed apart from the knowledge bases and after
+// the author panel, so nothing on the page presents them as authored
+// curricula. Each card names where its material comes from.
+export function LearningArchives({ archives, stats }: { archives: LearningArchive[]; stats: Record<string, RepoStats> }) {
+  return (
+    <section aria-labelledby='learning-archives' className='mt-20'>
+      <h2 id='learning-archives' className='text-2xl font-bold text-foreground mb-3'>Learning archives</h2>
+      <p className='max-w-3xl leading-relaxed mb-6'>
+        Earlier repositories of my own study work, kept public as a record of how I learned data science and SQL.
+        They are not curated or maintained like the knowledge bases above, and most of their material belongs to
+        the courses and authors they come from.
+      </p>
+      <ul className='grid md:grid-cols-2 gap-4'>
+        {archives.map((archive) => {
+          const repo = stats[archive.repoName];
+          return (
+            <li key={archive.repoName} className={`${panel} p-5 flex flex-col`}>
+              <div className='flex items-baseline justify-between gap-3 mb-2'>
+                <h3 className='font-semibold text-foreground'>
+                  <a href={repoUrl(archive)} target='_blank' rel='noopener noreferrer' className='inline-flex items-center gap-1.5 hover:text-primary transition-colors'>
+                    {archive.name} <ExternalLink className='w-3.5 h-3.5' aria-hidden='true' />
+                  </a>
+                </h3>
+                <span className='text-xs font-mono text-muted-foreground shrink-0'>{archive.years}</span>
+              </div>
+              <p className='text-sm leading-relaxed mb-3'>{archive.description}</p>
+              <ul className='flex flex-wrap gap-1.5 mb-3' aria-label={`${archive.name} topics`}>
+                {archive.covers.map((topic) => (
+                  <li key={topic} className='text-xs px-2 py-0.5 rounded border border-border'>{topic}</li>
+                ))}
+              </ul>
+              {repo && (
+                <p className='mt-auto inline-flex gap-4 text-xs font-mono text-muted-foreground'>
+                  <span className='inline-flex items-center gap-1'><Star className='w-3.5 h-3.5' aria-hidden='true' /> {formatCount(repo.stars)}</span>
+                  <span className='inline-flex items-center gap-1'><GitFork className='w-3.5 h-3.5' aria-hidden='true' /> {formatCount(repo.forks)}</span>
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
