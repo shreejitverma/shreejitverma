@@ -324,8 +324,9 @@ export default async function Home() {
           icon={<HandHeart className='w-6 h-6' />}
           description={
             <>
-              Over a decade of learning and notes, given back to the community: two free, MIT-licensed knowledge bases
-              for quant finance, low-latency C++, system design, and agentic AI, maintained like production code.{' '}
+              Over a decade of learning and notes, given back to the community: four free, MIT-licensed knowledge bases
+              for quant finance, low-latency C++, system design, agentic AI, data science, and data engineering,
+              maintained like production code.{' '}
               <Link href={OPEN_SOURCE_PATH} className='text-primary underline underline-offset-2'>
                 See how they fit together
               </Link>

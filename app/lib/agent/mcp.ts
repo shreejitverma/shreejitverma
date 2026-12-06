@@ -81,7 +81,7 @@ export const MCP_TOOLS: ToolSpec[] = [
   defineTool({
     name: 'get_open_source',
     title: 'Open-source knowledge bases',
-    description: 'The open-source knowledge bases Shreejit Verma writes and maintains (The Quant Prep and The Distinguished Engineer): what each covers, headline numbers, sections, firm guides, reading routes by role, and repository links.',
+    description: 'The open-source knowledge bases Shreejit Verma writes and maintains (The Quant Prep, The Distinguished Engineer, The Data Scientist, and The Data Engineer): what each covers, headline numbers, sections, firm guides, reading routes by role, and repository links.',
     inputSchema: NO_ARGS,
     run: () => json(getOpenSource()),
   }),

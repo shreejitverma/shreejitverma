@@ -25,6 +25,8 @@ export const PAGES: { path: string; canonical: string }[] = [
   { path: '/open-source', canonical: `${SITE}/open-source` },
   { path: '/open-source/the-quant-prep', canonical: `${SITE}/open-source/the-quant-prep` },
   { path: '/open-source/the-distinguished-engineer', canonical: `${SITE}/open-source/the-distinguished-engineer` },
+  { path: '/open-source/the-data-scientist', canonical: `${SITE}/open-source/the-data-scientist` },
+  { path: '/open-source/the-data-engineer', canonical: `${SITE}/open-source/the-data-engineer` },
   { path: '/writing', canonical: `${SITE}/writing` },
   ...ARTICLES.map(({ path }) => ({ path, canonical: `${SITE}${path}` })),
   { path: '/books', canonical: `${SITE}/books` },

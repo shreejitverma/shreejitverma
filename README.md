@@ -23,18 +23,15 @@ Expertise spans the full stack of modern quantitative finance: **FPGA-accelerate
 
 ## Open-Source Knowledge Bases
 
-Over a decade of learning and notes, given back to the community: two free, MIT-licensed knowledge bases, maintained like production code.
+Over a decade of learning and notes, given back to the community: four free, MIT-licensed knowledge bases, maintained like production code.
 Overview and reading routes by role: [shreejitverma.com/open-source](https://www.shreejitverma.com/open-source).
 
 | | Repository | What it is |
 | :--- | :--- | :--- |
 | [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Quant-Prep?style=social)](https://github.com/shreejitverma/The-Quant-Prep) | **[The Quant Prep](https://github.com/shreejitverma/The-Quant-Prep)** ([overview](https://www.shreejitverma.com/open-source/the-quant-prep)) | A self-tracking preparation system for quant trader, researcher, developer, and risk interviews: **292 topics**, **6,264 question cards**, **18 firm guides** (Jane Street, Citadel, HRT, Optiver, Two Sigma, and more), a C++20 order book, ITCH 5.0 feed handler, and FRTB code, with CI-checked numbers and sanitizer-clean C++. |
 | [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Distinguished-Engineer?style=social)](https://github.com/shreejitverma/The-Distinguished-Engineer) | **[The Distinguished Engineer](https://github.com/shreejitverma/The-Distinguished-Engineer)** ([overview](https://www.shreejitverma.com/open-source/the-distinguished-engineer)) | A runnable curriculum from junior to distinguished engineer: **6,800 solved DSA problems**, a **129-note low-latency trading systems** vault (kernel bypass, matching engines, FPGAs), **14 volumes on agentic AI** and MCP, **16 on cloud AI**, and system design. |
-
-Earlier learning archives, kept public as a record of my study work rather than curated knowledge bases:
-
-- [The-Data-Scientist](https://github.com/shreejitverma/The-Data-Scientist) (2022-2023): My data science coursework: exercise solutions from the Codecademy Data Scientist path and DataCamp courses, tutorial series I worked through, and reference notebooks collected from other open-source repositories.
-- [The-Data-Engineer](https://github.com/shreejitverma/The-Data-Engineer) (2022): My solutions to 14 DataCamp SQL courses on SQL Server and PostgreSQL.
+| [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Data-Scientist?style=social)](https://github.com/shreejitverma/The-Data-Scientist) | **[The Data Scientist](https://github.com/shreejitverma/The-Data-Scientist)** ([overview](https://www.shreejitverma.com/open-source/the-data-scientist)) | A runnable data science curriculum, written in the open: the Python data stack, wrangling, EDA and visualization, applied domains, and case studies are complete (**60 of 171 notes**, **489 flashcards**, **53 runnable examples**, every quoted number asserted by an example in CI); statistics, experimentation, causal inference, and machine learning are next. |
+| [![Stars](https://img.shields.io/github/stars/shreejitverma/The-Data-Engineer?style=social)](https://github.com/shreejitverma/The-Data-Engineer) | **[The Data Engineer](https://github.com/shreejitverma/The-Data-Engineer)** ([overview](https://www.shreejitverma.com/open-source/the-data-engineer)) | A complete data engineering curriculum: **188 topic notes** and **1,661 question cards** on SQL (verified on DuckDB), data modeling, Iceberg and Delta Lake, Spark, Kafka and Flink, Airflow, dbt, data quality, and **10 data system design case studies**. |
 
 ---
 
