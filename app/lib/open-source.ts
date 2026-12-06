@@ -280,7 +280,7 @@ export const KNOWLEDGE_BASES: KnowledgeBase[] = [
     audience: ['Data analysts', 'Product and decision scientists', 'Machine learning data scientists', 'Data science interview candidates'],
     stats: [
       { value: '60', label: 'complete notes so far' },
-      { value: '171', label: 'notes scoped across 19 sections' },
+      { value: '171', label: 'notes scoped across 20 sections' },
       { value: '489', label: 'spaced-repetition flashcards' },
       { value: '53', label: 'runnable example scripts' },
       { value: '514', label: 'hours of planned study' },
@@ -422,6 +422,7 @@ export const KNOWLEDGE_BASES: KnowledgeBase[] = [
       { role: 'Analytics engineer', route: 'SQL and data modeling, then dbt, semantic layers, and metrics in analytics engineering, with testing and contracts from data quality.' },
       { role: 'Data platform engineer', route: 'Database internals, storage and table formats, and data architecture, then cloud data platforms, DataOps, and governance and security.' },
       { role: 'Streaming engineer', route: 'Foundations and ingestion, then windows, state, and delivery semantics in stream processing, ending with the ad click aggregation case study.' },
+      { role: 'ML and AI data engineer', route: 'Foundations, SQL, and data modeling, then storage and table formats, data architecture, batch processing, and data quality, ending with ML and AI data engineering: data for machine learning, LLM training data pipelines, unstructured data, and AI-assisted data engineering.' },
     ],
     standards: [
       'Every topic note follows one template: a TL;DR, learning objectives, core concepts with diagrams, worked examples, pitfalls, interview question cards, and further reading.',
