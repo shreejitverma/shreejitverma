@@ -197,17 +197,20 @@ CI runs lint, typecheck, and the full suite on every pull request (`.github/work
 
 ### Hosting
 
-The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/cloudflare`); the domain, DNS, and registrar are on Cloudflare too.
+The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/cloudflare`); the domain's DNS is on Cloudflare too (the registrar is still GoDaddy).
 `wrangler.jsonc` declares everything the Worker uses, and `open-next.config.ts` the caching; `worker/index.ts` is the entry point.
 
 | Piece | What it does |
 | --- | --- |
-| Routes `www.shreejitverma.com/*`, `shreejitverma.com/*` | The Worker answers both proxied hostnames; the apex redirects to www (`next.config.ts`). Deleting a route is an instant rollback to whatever the DNS record points at. |
+| Routes `www.shreejitverma.com/*`, `shreejitverma.com/*` | The Worker answers both proxied hostnames; the zone Redirect Rule below sends the apex to www first, and the `next.config.ts` apex redirect is a fallback if that rule is ever removed. Deleting the routes falls back to the DNS target, which serves the last pre-migration Vercel production deployment (with the old Redis-backed auth); `vercel.json` disables Vercel Git deployments so that stays the rollback target, and rollback is only meaningful until the Vercel project is deleted. |
 | Static assets | `public/` and the Next.js build, served before the Worker runs; their caching is set in `public/_headers` |
 | R2 `shreejitverma-opennext-cache` + `NEXT_CACHE_DO_QUEUE` | ISR cache for the pages revalidated every 6 hours, and the queue that regenerates them once per stale page |
 | `AUTH_STORE` Durable Object (`worker/auth-store.ts`) | The authorization server's state, with atomic single-use and counter operations |
 | `WORKER_SELF_REFERENCE` | Lets the Markdown converter fetch this Worker's own HTML without leaving it |
 | `IMAGES` | `next/image` optimization through Cloudflare Images |
+
+Zone configuration that lives outside the repo: the Single Redirect rule "Apex to www (all paths, before Workers and assets)" matches `http.host eq "shreejitverma.com"` and answers 308 to `concat("https://www.shreejitverma.com", http.request.uri.path)`, keeping the query string.
+It runs before the Worker routes and static assets, so it also redirects files from `public/` and `/_next/static/`.
 
 `.github/workflows/deploy.yml` deploys every push to `main` (secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`), smoke-tests production, then runs IndexNow.
 After changing `wrangler.jsonc`, run `npm run cf:typegen` to regenerate `cloudflare-env.d.ts`.

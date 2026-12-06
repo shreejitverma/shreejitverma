@@ -15,8 +15,10 @@
   // Routes on the proxied zone, not Custom Domains: the Worker answers every
   // request for both hostnames, in front of whatever the DNS records point at,
   // so deleting a route is an instant rollback. The apex redirects to www
-  // (next.config.ts). The zone's AI Crawl Control and pay per crawl rules run
-  // before the Worker.
+  // through the zone's Single Redirect rule (README "Hosting"), which runs
+  // before the Worker and static assets; next.config.ts is a fallback for
+  // requests the Worker handles. The zone's AI Crawl Control and pay per crawl
+  // rules run before the Worker.
   // Served only on the routes below: no *.workers.dev copy or per-version
   // preview URLs, so search engines never index a duplicate of the site.
   "workers_dev": false,

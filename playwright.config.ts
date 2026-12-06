@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { BASE_URL } from './e2e/helpers';
 
 // E2E_BASE_URL points the suite at an already running deployment (for
 // example the Worker from `npm run cf:preview`) instead of `next start`.
@@ -19,7 +20,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: externalBaseUrl ?? 'http://localhost:3000',
+    baseURL: BASE_URL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -30,7 +31,7 @@ export default defineConfig({
   ],
   webServer: externalBaseUrl ? undefined : {
     command: 'npm run build && npm run start',
-    url: 'http://localhost:3000',
+    url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
   },
