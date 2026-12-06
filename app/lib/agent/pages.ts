@@ -40,7 +40,7 @@ export const SITE_PAGES: SitePage[] = [
   {
     path: OPEN_SOURCE_PATH,
     title: 'Open-source knowledge bases',
-    summary: 'The Quant Prep and The Distinguished Engineer: free, MIT-licensed knowledge bases for quant finance interviews, low-latency C++, system design, and agentic AI',
+    summary: 'The Quant Prep, The Distinguished Engineer, The Data Scientist, and The Data Engineer: free, MIT-licensed knowledge bases for quant finance interviews, low-latency C++, system design, agentic AI, data science, and data engineering',
     changeFrequency: 'weekly',
     priority: 0.9,
   },

@@ -6,7 +6,7 @@ import SiteNav from '@/app/components/SiteNav';
 import SiteFooter from '@/app/components/SiteFooter';
 import KnowledgeBaseCard, { RepoStatsBadges } from '@/app/components/KnowledgeBaseCard';
 import {
-  KNOWLEDGE_BASES, OPEN_SOURCE_PATH, STATS_AS_OF, findKnowledgeBase, getRepoStats, kbPath, repoFileUrl, repoUrl,
+  KNOWLEDGE_BASES, OPEN_SOURCE_PATH, findKnowledgeBase, getRepoStats, kbPath, repoFileUrl, repoUrl,
 } from '@/app/lib/open-source';
 import { socialMetadata } from '@/app/lib/seo';
 import { knowledgeBaseGraph } from '@/app/lib/structured-data';
@@ -99,7 +99,7 @@ export default async function KnowledgeBasePage({ params }: Props) {
             ))}
           </ul>
           <p className='mt-3 text-xs text-muted-foreground'>
-            Counts from the repository README as of <time dateTime={STATS_AS_OF}>{formatDate(STATS_AS_OF)}</time>; stars and forks are live.
+            Counts from the repository README as of <time dateTime={kb.statsAsOf}>{formatDate(kb.statsAsOf)}</time>; stars and forks are live.
           </p>
         </section>
 
@@ -158,10 +158,10 @@ export default async function KnowledgeBasePage({ params }: Props) {
         </section>
 
         <section aria-labelledby='companion' className='mb-16'>
-          <h2 id='companion' className='text-3xl font-bold text-foreground mb-6'>Companion repository</h2>
-          <div className='grid gap-6'>
+          <h2 id='companion' className='text-3xl font-bold text-foreground mb-6'>Companion repositories</h2>
+          <div className='grid md:grid-cols-2 lg:grid-cols-3 gap-6'>
             {others.map((other, i) => (
-              <KnowledgeBaseCard key={other.slug} kb={other} stats={otherStats[i] ?? undefined} />
+              <KnowledgeBaseCard key={other.slug} kb={other} stats={otherStats[i] ?? undefined} compact />
             ))}
           </div>
         </section>

@@ -5,14 +5,14 @@ import SiteNav from '@/app/components/SiteNav';
 import SiteFooter from '@/app/components/SiteFooter';
 import KnowledgeBaseCard from '@/app/components/KnowledgeBaseCard';
 import { formatCount } from '@/app/lib/github';
-import { COMBINED_PATHS, KNOWLEDGE_BASES, LEARNING_ARCHIVES, OPEN_SOURCE_PATH, getAllRepoStats, getArchiveRepoStats, repoUrl } from '@/app/lib/open-source';
+import { COMBINED_PATHS, KNOWLEDGE_BASES, OPEN_SOURCE_PATH, getAllRepoStats, repoUrl } from '@/app/lib/open-source';
 import { socialMetadata } from '@/app/lib/seo';
 import { openSourceGraph } from '@/app/lib/structured-data';
-import { AuthorPanel, LearningArchives, PathList, panel } from './shared';
+import { AuthorPanel, PathList, panel } from './shared';
 
-const title = 'Open-Source Knowledge Bases for Quant Finance, Low-Latency C++, and Agentic AI';
+const title = 'Open-Source Knowledge Bases for Quant Finance, Low-Latency C++, Agentic AI, and Data';
 const description =
-  'Two free, MIT-licensed knowledge bases by Shreejit Verma: The Quant Prep for quant trader, researcher, developer, and risk interviews, and The Distinguished Engineer for C++, low-latency trading systems, system design, and agentic AI.';
+  'Four free, MIT-licensed knowledge bases by Shreejit Verma: The Quant Prep for quant trader, researcher, developer, and risk interviews, The Distinguished Engineer for C++, low-latency trading systems, system design, and agentic AI, The Data Scientist for statistics, experimentation, and machine learning, and The Data Engineer for SQL, data modeling, pipelines, and data platforms.';
 
 export const metadata: Metadata = {
   title,
@@ -21,12 +21,12 @@ export const metadata: Metadata = {
     path: OPEN_SOURCE_PATH,
     title: `${title} | Shreejit Verma`,
     description,
-    image: { url: `${OPEN_SOURCE_PATH}/opengraph-image`, width: 1200, height: 630, alt: 'The Quant Prep and The Distinguished Engineer, open-source knowledge bases by Shreejit Verma' },
+    image: { url: `${OPEN_SOURCE_PATH}/opengraph-image`, width: 1200, height: 630, alt: 'The Quant Prep, The Distinguished Engineer, The Data Scientist, and The Data Engineer, open-source knowledge bases by Shreejit Verma' },
   }),
 };
 
 export default async function OpenSource() {
-  const [stats, archiveStats] = await Promise.all([getAllRepoStats(), getArchiveRepoStats()]);
+  const stats = await getAllRepoStats();
   const loaded = KNOWLEDGE_BASES.filter((kb) => stats[kb.slug]);
   const totals = loaded.length === KNOWLEDGE_BASES.length
     ? loaded.reduce((sum, kb) => ({ stars: sum.stars + stats[kb.slug].stars, forks: sum.forks + stats[kb.slug].forks }), { stars: 0, forks: 0 })
@@ -46,7 +46,7 @@ export default async function OpenSource() {
           <h1 className='text-4xl md:text-6xl font-bold text-foreground tracking-tight leading-tight mb-6'>Open-Source Knowledge Bases</h1>
           <p className='text-lg md:text-xl leading-relaxed mb-4'>
             Over a decade of learning, notes, solved problems, and runnable code, open-sourced so the next engineer,
-            researcher, or trader does not have to start from a blank page. Both are free, MIT-licensed, and maintained
+            researcher, or trader does not have to start from a blank page. All four are free, MIT-licensed, and maintained
             like production code.
           </p>
           {totals && (
@@ -57,7 +57,7 @@ export default async function OpenSource() {
               <span className='inline-flex items-center gap-1.5'>
                 <GitFork className='w-4 h-4' aria-hidden='true' /> {formatCount(totals.forks)} forks
               </span>
-              <span className='text-muted-foreground'>across both repositories, live from GitHub</span>
+              <span className='text-muted-foreground'>across all four repositories, live from GitHub</span>
             </p>
           )}
         </header>
@@ -71,8 +71,9 @@ export default async function OpenSource() {
         <section aria-labelledby='paths' className='mb-20'>
           <h2 id='paths' className='text-3xl font-bold text-foreground mb-3'>Pick your path</h2>
           <p className='max-w-3xl leading-relaxed mb-8'>
-            The two repositories are companions: The Distinguished Engineer covers the engineering, and The Quant Prep
-            covers the mathematics, markets, and firms. Each links to the other instead of copying it.
+            The four repositories are one library: The Distinguished Engineer covers the engineering, The Quant Prep
+            the mathematics, markets, and firms, The Data Scientist statistics and machine learning, and The Data
+            Engineer data systems. Each topic lives in one of them, and the others link to it instead of copying it.
           </p>
           <PathList paths={COMBINED_PATHS} />
         </section>
@@ -113,8 +114,6 @@ export default async function OpenSource() {
         </section>
 
         <AuthorPanel />
-
-        <LearningArchives archives={LEARNING_ARCHIVES} stats={archiveStats} />
       </main>
       <SiteFooter />
     </>
