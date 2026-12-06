@@ -44,8 +44,8 @@ export default function BooksPage() {
   useEffect(() => {
     // Switch to validated data source to see sales/importance scores
     fetch('/books_data_validated.json')
-      .then(res => res.json())
-      .then((data: ScrapedBook[]) => {
+      .then(res => res.json() as Promise<ScrapedBook[]>)
+      .then((data) => {
         const enhancedData = data.map(b => ({
           ...b,
           review: b.review || b.description,

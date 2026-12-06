@@ -1,0 +1,57 @@
+name: Deploy
+
+# Production deploys of the site to Cloudflare Workers (wrangler.jsonc), then
+# IndexNow. Pull requests are proven on the Worker runtime by the
+# e2e-worker job in e2e.yml; this workflow only ships main.
+#
+# Repository secrets:
+#   CLOUDFLARE_API_TOKEN   Account: Workers Scripts Edit, Workers R2 Storage Edit;
+#                          Zone (shreejitverma.com): Workers Routes Edit
+#   CLOUDFLARE_ACCOUNT_ID  the account that owns the zone
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One production deploy at a time, in commit order; a newer push waits rather
+# than cancelling a deploy halfway through its cache upload.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://www.shreejitverma.com
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Builds with OpenNext, uploads the ISR cache to R2, and deploys.
+      - run: npm run cf:deploy
+      # The new version is live: the home page and an agent endpoint answer.
+      - name: Smoke test production
+        run: |
+          set -euo pipefail
+          ua='shreejitverma-deploy-check/1.0 (+https://github.com/shreejitverma/shreejitverma)'
+          for path in / /.well-known/search?q=FRTB /llms.txt; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -A "$ua" "https://www.shreejitverma.com$path")
+            echo "$path -> $code"
+            test "$code" = 200
+          done
+
+  indexnow:
+    needs: deploy
+    uses: ./.github/workflows/indexnow.yml

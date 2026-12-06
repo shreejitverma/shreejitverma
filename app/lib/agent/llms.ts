@@ -39,6 +39,7 @@ ${LEARNING_ARCHIVES.map((archive) => `- [${archive.name}](${repoUrl(archive)}) (
 - [Resume (JSON Resume)](${url(AGENT_PATHS.resumeJson)}): the full resume in the jsonresume.org schema
 - [Resume (PDF)](${url(CONTACT.resumePdf)}): downloadable resume
 - [Search API](${url(AGENT_PATHS.search)}?q=market%20making): keyword search with source URLs; described by [OpenAPI](${url(AGENT_PATHS.openapi)})
+- [Search for Agents](${url(AGENT_PATHS.agentSearch)}?q=market%20making): the same search, answered in Markdown
 - [MCP server](${url(AGENT_PATHS.mcp)}): read-only streamable HTTP MCP server, no authentication ([Server Card](${url(AGENT_PATHS.mcpServerCard)}))
 - [A2A agent](${url(AGENT_PATHS.a2a)}): JSON-RPC agent for profile questions ([Agent Card](${url(AGENT_PATHS.a2aAgentCard)}))
 - [Agent Skills](${url(AGENT_PATHS.agentSkills)}): how an agent should use these endpoints

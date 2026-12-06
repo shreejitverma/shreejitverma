@@ -137,6 +137,13 @@ function tokenize(text: string): string[] {
 const MAX_QUERY_CHARS = 200;
 const MAX_QUERY_TERMS = 32;
 
+// The `limit` query parameter of the search endpoints: an integer clamped to
+// 1-20, defaulting to 5 when absent or malformed.
+export function parseSearchLimit(raw: string | null): number {
+  const limit = Number(raw ?? 5);
+  return Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 20) : 5;
+}
+
 export function boundQuery(query: string): string {
   return query.trim().slice(0, MAX_QUERY_CHARS);
 }

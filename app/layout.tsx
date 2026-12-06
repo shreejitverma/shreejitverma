@@ -60,10 +60,9 @@ export const metadata: Metadata = {
   },
 };
 
-import { SpeedInsights } from '@vercel/speed-insights/next';
-import { Analytics } from '@vercel/analytics/react';
 import BackgroundCanvas from '@/app/components/BackgroundCanvas';
 import { ThemeProvider } from '@/app/components/ThemeProvider';
+import { AGENT_SEARCH_FIELDS } from '@/app/lib/agent/agent-search';
 import { AGENT_PATHS } from '@/app/lib/agent/constants';
 import { SITE_PAGES } from '@/app/lib/agent/pages';
 import { webMcpScript } from '@/app/lib/agent/webmcp';
@@ -89,14 +88,14 @@ export default function RootLayout({
         <link rel='api-catalog' href={AGENT_PATHS.apiCatalog} type='application/linkset+json' />
         <link rel='help' href={AGENT_PATHS.llms} type='text/plain' title='llms.txt' />
         <link rel='alternate' href='/feed.xml' type='application/atom+xml' title='Shreejit Verma - Writing' />
+        {/* Search for Agents (app/lib/agent/agent-search.ts). */}
+        {AGENT_SEARCH_FIELDS.map(([name, value]) => <meta key={name} name={`agent:${name}`} content={value} />)}
         <script id='webmcp-tools' dangerouslySetInnerHTML={{ __html: WEBMCP_SCRIPT }} />
       </head>
       <body className={clsx('bg-background text-foreground antialiased selection:bg-primary/30 selection:text-cyan-900 dark:selection:text-cyan-100 font-sans')}>
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
           <BackgroundCanvas />
           {children}
-          <SpeedInsights />
-          <Analytics />
         </ThemeProvider>
       </body>
     </html>

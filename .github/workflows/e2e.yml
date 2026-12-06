@@ -41,3 +41,44 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+
+  # The same suite against the production runtime: the app built by OpenNext
+  # and served by a local Cloudflare Worker (workerd) with its Durable
+  # Objects, R2 cache, and self-reference binding.
+  e2e-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run cf:build
+      # Ephemeral auth keys and state, as for `next start` (app/lib/auth/runtime.ts).
+      - run: printf 'AUTH_EPHEMERAL=1\n' > .dev.vars
+      - name: Start the Worker
+        run: |
+          # Keep the real local origin: by default wrangler dev infers it from
+          # wrangler.jsonc routes and rewrites the site's absolute URLs in
+          # response headers (canonical Link, WWW-Authenticate) to localhost.
+          npx opennextjs-cloudflare preview -- --infer-origin-from-routes=false > worker.log 2>&1 &
+          for _ in $(seq 1 90); do
+            curl -fsS -o /dev/null http://localhost:8787/ && exit 0
+            sleep 2
+          done
+          cat worker.log
+          exit 1
+      - run: npx playwright test --project=desktop
+        env:
+          E2E_BASE_URL: http://localhost:8787
+      - if: failure()
+        run: cat worker.log
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report-worker
+          path: playwright-report/
+          retention-days: 14

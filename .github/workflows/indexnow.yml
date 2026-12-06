@@ -1,11 +1,12 @@
 name: IndexNow
 
 # Tells IndexNow search engines (Bing, Yandex, Seznam, Naver, Yep) to recrawl
-# every sitemap URL once a production deployment is live. Vercel reports
-# deployments to GitHub, so this runs after the new pages are actually served,
-# never before. Bing's index also backs ChatGPT search and Microsoft Copilot.
+# every sitemap URL once a production deployment is live. deploy.yml calls it
+# after `wrangler deploy` succeeds, so it runs after the new pages are
+# actually served, never before. Bing's index also backs ChatGPT search and
+# Microsoft Copilot.
 on:
-  deployment_status:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -13,11 +14,6 @@ permissions:
 
 jobs:
   submit:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
-    # Job-level, so skipped runs for Preview deployments never cancel a
-    # production submission in progress.
     concurrency:
       group: indexnow
       cancel-in-progress: true

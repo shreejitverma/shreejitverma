@@ -8,7 +8,9 @@
 
 import { NodeHtmlMarkdown } from 'node-html-markdown';
 import { parse, TextNode, type HTMLElement } from 'node-html-parser';
+import { cloudflareEnv } from '../cloudflare';
 import { SITE_URL } from '../profile';
+import { AGENT_SEARCH_FIELDS } from './agent-search';
 import type { SitePage } from './pages';
 import { signedBotHeaders } from './web-bot-auth';
 
@@ -93,7 +95,9 @@ function frontmatter(page: SitePage): string {
     ['author', 'Shreejit Verma'],
   ];
   const lines = fields.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
-  return `---\n${lines.join('\n')}\n---`;
+  // Search for Agents advertisement (see agent-search.ts).
+  const agent = ['agent:', ...AGENT_SEARCH_FIELDS.map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)];
+  return `---\n${[...lines, ...agent].join('\n')}\n---`;
 }
 
 export class PageFetchError extends Error {}
@@ -101,21 +105,18 @@ export class PageFetchError extends Error {}
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 // Origin to fetch this deployment's own HTML from, given the URL of the
-// request being served. Production always reads the canonical site. Other
-// deployments (local, preview) read themselves. A loopback host is always
-// plain HTTP: behind a TLS-terminating proxy or tunnel, Next.js reports the
-// forwarded `https` scheme with the local host, which `next start` does not
-// serve.
+// request being served: every deployment reads itself. A loopback host is
+// always plain HTTP: behind a TLS-terminating proxy or tunnel, Next.js
+// reports the forwarded `https` scheme with the local host, which
+// `next start` does not serve.
 export function selfFetchOrigin(requestUrl: string): string {
-  if (process.env.VERCEL_ENV === 'production') return SITE_URL;
   const url = new URL(requestUrl);
   if (LOOPBACK_HOSTS.has(url.hostname)) url.protocol = 'http:';
   return url.origin;
 }
 
 // Converts this deployment's own HTML for `page`; `origin` comes from
-// selfFetchOrigin. On a protected Vercel preview the request carries the
-// automation bypass secret when the project has one configured.
+// selfFetchOrigin.
 export async function renderPageMarkdown(page: SitePage, origin: string): Promise<string> {
   // A named User-Agent for analytics, and a Web Bot Auth signature that
   // proves the request comes from this site (unlike the User-Agent, it cannot
@@ -126,12 +127,16 @@ export async function renderPageMarkdown(page: SitePage, origin: string): Promis
     'user-agent': `shreejitverma-markdown/1.0 (+${SITE_URL})`,
     ...(await signedBotHeaders(target)),
   };
-  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  if (bypass && process.env.VERCEL_ENV !== 'production') headers['x-vercel-protection-bypass'] = bypass;
+  const init: RequestInit = { headers, redirect: 'follow', signal: AbortSignal.timeout(10_000) };
+  // On Workers the page comes through the Worker's self-reference service
+  // binding: straight into this Worker, never back out through the public
+  // zone (WAF, cache, AI crawl rules), which a plain fetch of the custom
+  // domain would do.
+  const self = cloudflareEnv()?.WORKER_SELF_REFERENCE;
 
   let response: Response;
   try {
-    response = await fetch(target, { headers, redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+    response = self ? await self.fetch(new Request(target, init)) : await fetch(target, init);
   } catch (error) {
     // DNS, TLS, connection, and timeout failures reject instead of returning
     // a response; report them like an HTTP failure so callers answer 502.

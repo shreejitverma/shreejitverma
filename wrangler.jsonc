@@ -1,0 +1,54 @@
+// Cloudflare Workers deployment of the site (OpenNext adapter).
+// Build and deploy: `npm run cf:deploy`; local Worker: `npm run cf:preview`.
+// Secrets (`wrangler secret put <NAME>`): AUTH_SIGNING_KEY, WEB_BOT_AUTH_KEY,
+// GITHUB_OPPORTUNITIES_TOKEN. See README "Hosting".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shreejitverma",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // nodejs_compat: node:crypto and friends. global_fetch_strictly_public:
+  // fetch() of this zone's own hostnames goes out through the public front
+  // door, never straight to an origin (the Markdown self-fetch uses the
+  // WORKER_SELF_REFERENCE binding instead).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Routes on the proxied zone, not Custom Domains: the Worker answers every
+  // request for both hostnames, in front of whatever the DNS records point at,
+  // so deleting a route is an instant rollback. The apex redirects to www
+  // through the zone's Single Redirect rule (README "Hosting"), which runs
+  // before the Worker and static assets; next.config.ts is a fallback for
+  // requests the Worker handles. The zone's AI Crawl Control and pay per crawl
+  // rules run before the Worker.
+  // Served only on the routes below: no *.workers.dev copy or per-version
+  // preview URLs, so search engines never index a duplicate of the site.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "www.shreejitverma.com/*", "zone_name": "shreejitverma.com" },
+    { "pattern": "shreejitverma.com/*", "zone_name": "shreejitverma.com" }
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    // Must name this Worker (https://opennext.js.org/cloudflare/caching).
+    { "binding": "WORKER_SELF_REFERENCE", "service": "shreejitverma" }
+  ],
+  "r2_buckets": [
+    // Create once: `npx wrangler r2 bucket create shreejitverma-opennext-cache`
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "shreejitverma-opennext-cache" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" },
+      { "name": "AUTH_STORE", "class_name": "AuthStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DOQueueHandler", "AuthStore"] }
+  ],
+  // next/image optimization through Cloudflare Images.
+  "images": { "binding": "IMAGES" },
+  "observability": { "enabled": true }
+}

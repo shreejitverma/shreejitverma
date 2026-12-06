@@ -3,9 +3,9 @@
 import { createHash } from 'node:crypto';
 import { PUBLIC_CORS } from './constants';
 
-// Discovery documents and API responses change only on deploy. Vercel's CDN
-// caches per deployment, so s-maxage cannot serve stale content after a
-// release; max-age bounds how long clients keep their own copy.
+// Discovery documents and API responses change only on deploy. A shared
+// cache may hold them for a day (s-maxage) and serve stale while it
+// revalidates; max-age bounds how long clients keep their own copy.
 const CACHEABLE = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800';
 
 interface ResponseInit {

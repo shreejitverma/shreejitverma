@@ -3,6 +3,7 @@
 import { AuthNotConfiguredError } from './runtime';
 import { notConfigured } from './resource';
 import { OAuthFailure } from './server';
+import { cloudflareEnv } from '../cloudflare';
 
 // Public clients (browser-based MCP inspectors, agents) call these endpoints
 // cross-origin. No cookies or ambient credentials are involved, so `*` is safe.
@@ -35,11 +36,13 @@ export function oauthErrorResponse(error: unknown): Response {
   return oauthJson({ error: 'server_error', error_description: 'Unexpected error' }, 500);
 }
 
-// The connecting client as seen by Vercel's edge. `x-real-ip` is set by the
-// platform and cannot be supplied by the client; headers like
-// cf-connecting-ip are ignored because a client hitting Vercel directly could
-// forge them to dodge rate limits.
+// The connecting client, for rate limits. On Cloudflare Workers that is
+// `cf-connecting-ip`, which Cloudflare's edge always overwrites; there
+// `x-real-ip` and `x-forwarded-for` pass through from the client and could be
+// forged to dodge the limits, so they are never read. Off Workers (local
+// `next start` behind a proxy) the conventional proxy headers apply.
 export function clientIp(request: Request): string {
+  if (cloudflareEnv()) return request.headers.get('cf-connecting-ip') ?? 'unknown';
   return request.headers.get('x-real-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
 }
 

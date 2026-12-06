@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import * as z from 'zod/v4';
 import { LIMITS } from './auth/config';
-import { authStore, AuthNotConfiguredError } from './auth/runtime';
+import { authStore, AuthNotConfiguredError, requiresProductionConfig } from './auth/runtime';
 import type { Caller } from './auth/resource';
 
 export const opportunitySchema = z.object({
@@ -105,11 +105,11 @@ export async function submitOpportunity(opportunity: Opportunity, caller: Caller
   const token = process.env.GITHUB_OPPORTUNITIES_TOKEN;
   const repo = process.env.GITHUB_OPPORTUNITIES_REPO ?? 'shreejitverma/opportunities';
   if (!token) {
-    if (process.env.VERCEL === '1') {
+    if (requiresProductionConfig()) {
       await release(reserved);
       throw new AuthNotConfiguredError('GITHUB_OPPORTUNITIES_TOKEN is not set');
     }
-    // Off Vercel (local runs, the e2e suite) there is nowhere to deliver to;
+    // With ephemeral auth (local runs, the e2e suite) there is nowhere to deliver to;
     // the submission is accepted and logged so the whole flow can be tested.
     console.info(`opportunity ${reference} (not delivered, no GITHUB_OPPORTUNITIES_TOKEN): ${issue.title}`);
     return { reference };

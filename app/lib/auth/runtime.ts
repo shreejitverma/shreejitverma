@@ -1,18 +1,24 @@
 // Secrets and state for the authorization server, resolved once per process.
 //
-// On Vercel every dependency must be configured; a missing one fails closed
-// (AuthNotConfiguredError, answered as 503) instead of silently weakening
-// auth. Off Vercel (local `next start`, the e2e suite) the signing keys are
-// generated per process and state lives in memory, so the flows run end to
-// end without credentials.
+// A deployment must have every dependency configured; a missing one fails
+// closed (AuthNotConfiguredError, answered as 503) instead of silently
+// weakening auth. Only an explicit opt-in (see requiresProductionConfig)
+// generates the signing keys per process and keeps state in memory, so local
+// runs and the e2e suite exercise the flows end to end without credentials.
 
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, importJWK, importPKCS8, type CryptoKey, type JWK } from 'jose';
-import { Redis } from '@upstash/redis';
-import { createClient } from '@redis/client';
+import { cloudflareEnv } from '../cloudflare';
+import { DurableObjectStore } from './durable-store';
 
 export class AuthNotConfiguredError extends Error {}
 
-const ON_VERCEL = process.env.VERCEL === '1';
+// True unless this process opted into ephemeral auth: `AUTH_EPHEMERAL=1`
+// (local `next start`, the e2e suite, `.dev.vars` for `wrangler dev`) or
+// `next dev`. Fail closed is the default, so a deployment that loses a
+// variable answers 503 rather than minting keys nobody can verify later.
+export function requiresProductionConfig(): boolean {
+  return process.env.AUTH_EPHEMERAL !== '1' && process.env.NODE_ENV !== 'development';
+}
 
 export interface SigningKey {
   privateKey: CryptoKey;
@@ -48,7 +54,7 @@ async function loadEd25519(envName: string): Promise<SigningKey> {
     } catch (error) {
       throw new AuthNotConfiguredError(`${envName} is not a valid Ed25519 private key in PKCS#8 PEM form (${error instanceof Error ? error.message : String(error)})`);
     }
-  } else if (ON_VERCEL) throw new AuthNotConfiguredError(`${envName} is not set`);
+  } else if (requiresProductionConfig()) throw new AuthNotConfiguredError(`${envName} is not set`);
   else ({ privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true }));
 
   // Copy only the public members, so the private scalar `d` can never be
@@ -67,7 +73,7 @@ async function loadEd25519(envName: string): Promise<SigningKey> {
 // and different in-memory stores. Keeping them on globalThis makes them one.
 const shared = globalThis as typeof globalThis & {
   __agentAuthKeys?: Map<string, Promise<SigningKey>>;
-  __agentAuthStore?: Store;
+  __agentAuthMemoryStore?: Store;
 };
 const keyCache = (shared.__agentAuthKeys ??= new Map<string, Promise<SigningKey>>());
 
@@ -105,84 +111,6 @@ export interface Store {
   incr(key: string, windowSeconds: number): Promise<number>;
   // Undo one increment (a refund when the counted action did not happen).
   decr(key: string): Promise<void>;
-}
-
-class RedisStore implements Store {
-  constructor(private readonly redis: Redis) {}
-  get<T>(key: string) {
-    return this.redis.get<T>(key);
-  }
-  async set(key: string, value: unknown, ttlSeconds: number) {
-    await this.redis.set(key, value, { ex: ttlSeconds });
-  }
-  take<T>(key: string) {
-    return this.redis.getdel<T>(key);
-  }
-  async del(key: string) {
-    await this.redis.del(key);
-  }
-  async setIfAbsent(key: string, value: unknown, ttlSeconds: number) {
-    return (await this.redis.set(key, value, { ex: ttlSeconds, nx: true })) === 'OK';
-  }
-  async incr(key: string, windowSeconds: number) {
-    const [count] = await this.redis.pipeline().incr(key).expire(key, windowSeconds, 'NX').exec<[number, number]>();
-    return count;
-  }
-  async decr(key: string) {
-    await this.redis.decr(key);
-  }
-}
-
-// Redis over TCP (a `REDIS_URL` connection string, e.g. the Redis Cloud
-// Marketplace integration). One connection per process, opened lazily and
-// shared by every request the instance serves; Fluid compute reuses
-// instances, so the connection is reused too.
-const connectTcp = (url: string) => createClient({ url });
-type TcpClient = ReturnType<typeof connectTcp>;
-
-class TcpRedisStore implements Store {
-  private client: Promise<TcpClient> | undefined;
-  constructor(private readonly url: string) {}
-
-  private connection(): Promise<TcpClient> {
-    if (!this.client) {
-      const client = connectTcp(this.url);
-      // Without a listener a dropped connection is an unhandled 'error' event
-      // that crashes the process; the client reconnects on its own.
-      client.on('error', (error: Error) => console.error('redis connection error:', error.message));
-      this.client = client.connect().catch((error: unknown) => {
-        this.client = undefined; // retry on the next request
-        throw error;
-      });
-    }
-    return this.client;
-  }
-
-  async get<T>(key: string) {
-    const raw = await (await this.connection()).get(key);
-    return raw === null ? null : (JSON.parse(String(raw)) as T);
-  }
-  async set(key: string, value: unknown, ttlSeconds: number) {
-    await (await this.connection()).set(key, JSON.stringify(value), { expiration: { type: 'EX', value: ttlSeconds } });
-  }
-  async take<T>(key: string) {
-    const raw = await (await this.connection()).getDel(key);
-    return raw === null ? null : (JSON.parse(String(raw)) as T);
-  }
-  async del(key: string) {
-    await (await this.connection()).del(key);
-  }
-  async setIfAbsent(key: string, value: unknown, ttlSeconds: number) {
-    const reply = await (await this.connection()).set(key, JSON.stringify(value), { expiration: { type: 'EX', value: ttlSeconds }, condition: 'NX' });
-    return reply === 'OK';
-  }
-  async incr(key: string, windowSeconds: number) {
-    const [count] = await (await this.connection()).multi().incr(key).expire(key, windowSeconds, 'NX').exec();
-    return Number(count);
-  }
-  async decr(key: string) {
-    await (await this.connection()).decr(key);
-  }
 }
 
 class MemoryStore implements Store {
@@ -225,15 +153,15 @@ class MemoryStore implements Store {
   }
 }
 
+// The AuthStore Durable Object on Cloudflare Workers. A stub is cheap and is
+// made per call rather than cached, because Workers I/O objects must not be
+// shared across requests. Off Workers, with ephemeral auth opted into, an
+// in-memory store shared by the whole process.
+const AUTH_STORE_INSTANCE = 'auth';
+
 export function authStore(): Store {
-  if (shared.__agentAuthStore) return shared.__agentAuthStore;
-  // Upstash's REST API, or any Redis over TCP; the Marketplace integrations
-  // set one or the other.
-  const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) shared.__agentAuthStore = new RedisStore(new Redis({ url, token }));
-  else if (process.env.REDIS_URL) shared.__agentAuthStore = new TcpRedisStore(process.env.REDIS_URL);
-  else if (ON_VERCEL) throw new AuthNotConfiguredError('Redis is not configured: set REDIS_URL, or KV_REST_API_URL and KV_REST_API_TOKEN');
-  else shared.__agentAuthStore = new MemoryStore();
-  return shared.__agentAuthStore;
+  const namespace = cloudflareEnv()?.AUTH_STORE;
+  if (namespace) return new DurableObjectStore(namespace.get(namespace.idFromName(AUTH_STORE_INSTANCE)));
+  if (requiresProductionConfig()) throw new AuthNotConfiguredError('State is not configured: the AUTH_STORE Durable Object binding is missing');
+  return (shared.__agentAuthMemoryStore ??= new MemoryStore());
 }

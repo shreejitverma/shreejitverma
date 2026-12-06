@@ -44,6 +44,9 @@ const LEGACY_REDIRECTS: [source: string, destination: string][] = [
 const nextConfig: NextConfig = {
   async redirects() {
     return [
+      // One canonical host: the apex domain answers with a permanent redirect
+      // to www, keeping the path and query.
+      { source: '/:path*', has: [{ type: 'host', value: 'shreejitverma.com' }], destination: 'https://www.shreejitverma.com/:path*', permanent: true },
       ...LEGACY_REDIRECTS.map(([source, destination]) => ({ source, destination, permanent: true })),
       // Any other page of the old static site: the closest current page is home.
       // Search-engine ownership files (Google, Yandex) are exempt so HTML-file
