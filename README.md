@@ -193,7 +193,7 @@ npm run cf:deploy    # build and deploy to production (CI does this on every pus
 ```
 
 The E2E suite (`e2e/`) covers every public page; `e2e/README.md` lists what each spec checks.
-CI runs lint, typecheck, and the full suite on every pull request (`.github/workflows/e2e.yml`), once on `next start` and once on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment.
+CI runs lint, typecheck, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment.
 
 ### Hosting
 
@@ -267,7 +267,7 @@ Each submission becomes an issue in the private repo `shreejitverma/opportunitie
 Configuration: Worker secrets (`npx wrangler secret put <NAME>`).
 A deployment with a missing or unusable key fails closed: auth endpoints answer 503, while the Markdown fetcher logs signing failures and sends unsigned requests.
 PKCS#8 values are normalized when pasted from environment variable UIs, including quoted values, escaped or flattened newlines, and a shell prompt line; values without usable key material return 503.
-Only with `AUTH_EPHEMERAL=1` (set by the Playwright config, and in `.dev.vars` for `npm run cf:preview`) or under `next dev` are the keys generated per process and state kept in memory, so local runs and the e2e suite need nothing.
+Only with `AUTH_EPHEMERAL=1` (set by the Playwright config; for `npm run cf:preview`, put it in a git-ignored `.dev.vars`) or under `next dev` are the keys generated per process and state kept in memory, so local runs and the e2e suite need nothing.
 
 | Variable | Value |
 | --- | --- |
