@@ -3,6 +3,8 @@
 Playwright suite that exercises every public surface of the website.
 `playwright.config.ts` builds and serves a production build (`npm run build && npm run start`) on `http://localhost:3000` automatically before the tests run.
 Set `E2E_BASE_URL` to run the suite against an already running deployment instead (for example `http://localhost:8787` from `npm run cf:preview`); no server is started then.
+The state-changing auth flows in `agent-auth.spec.ts` (registration, consent, tokens, claims, submissions, rate limits) run only when its hostname is a loopback host (`localhost`, `127.0.0.1`, `[::1]`): against a deployment they would write to production state.
+On a loopback host ETags must be strong; elsewhere a `W/` prefix added by Cloudflare's edge is accepted.
 
 ## Running locally
 

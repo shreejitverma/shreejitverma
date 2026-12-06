@@ -198,7 +198,7 @@ npm run cf:deploy    # build and deploy to production (CI does this on every pus
 ```
 
 The E2E suite (`e2e/`) covers every public page; `e2e/README.md` lists what each spec checks.
-CI runs lint, typecheck, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment.
+CI runs lint, typecheck, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment, and the state-changing auth flows run only against loopback hosts.
 
 ### Hosting
 
@@ -207,7 +207,7 @@ The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/c
 
 | Piece | What it does |
 | --- | --- |
-| Routes `www.shreejitverma.com/*`, `shreejitverma.com/*` | The Worker answers both proxied hostnames; the zone Redirect Rule below sends the apex to www first, and the `next.config.ts` apex redirect is a fallback if that rule is ever removed. Deleting the routes falls back to the DNS target, which serves the last pre-migration Vercel production deployment (with the old Redis-backed auth); `vercel.json` disables Vercel Git deployments so that stays the rollback target, and rollback is only meaningful until the Vercel project is deleted. |
+| Routes `www.shreejitverma.com/*`, `shreejitverma.com/*` | The Worker answers both proxied hostnames; the zone Redirect Rule below sends the apex to www first, and the `next.config.ts` apex redirect is a fallback if that rule is ever removed. Deleting the routes falls back to the DNS target, which serves the last pre-migration Vercel production deployment (with the old Redis-backed auth); `vercel.json` disables Vercel Git deployments so that stays the rollback target. That rollback works only while Vercel's origin certificate is valid: the routes also answer `/.well-known/acme-challenge/*`, so Vercel cannot renew it. The certificate for `www.shreejitverma.com` expires 2027-03-03 (checked 2026-12-06; re-check with `openssl s_client -connect <vercel-target>:443 -servername www.shreejitverma.com </dev/null \| openssl x509 -noout -enddate`, where `<vercel-target>` is the DNS record's content). After that date the rollback path is gone and the Vercel project should be removed. |
 | Static assets | `public/` and the Next.js build, served before the Worker runs; their caching is set in `public/_headers` |
 | R2 `shreejitverma-opennext-cache` + `NEXT_CACHE_DO_QUEUE` | ISR cache for the pages revalidated every 6 hours, and the queue that regenerates them once per stale page |
 | `AUTH_STORE` Durable Object (`worker/auth-store.ts`) | The authorization server's state, with atomic single-use and counter operations |

@@ -3,7 +3,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { verify } from 'web-bot-auth';
 import { verifierFromJWK } from 'web-bot-auth/crypto';
 import { signedBotHeaders } from '../app/lib/agent/web-bot-auth';
-import { BASE_URL, SITE } from './helpers';
+import { BASE_URL, SITE, TARGETS_LOOPBACK } from './helpers';
 
 // Agent authentication: OAuth 2.1 (dynamic registration, authorization code
 // with PKCE, refresh rotation, revocation), auth.md agentic registration with
@@ -34,6 +34,12 @@ const freshIp = () => {
   const ip = `10.${randomBytes(3).join('.')}`;
   return { 'cf-connecting-ip': ip, 'x-real-ip': ip };
 };
+
+// Registration, consent, tokens, claims and submissions write state, so they
+// run only against a loopback host.
+const STATE_CHANGING_SKIP_REASON =
+  'state-changing auth flows run only against a loopback host: against a deployment they would write to production state ' +
+  "(OAuth clients, grants, opportunity issues), and Cloudflare's edge overwrites cf-connecting-ip, so freshIp cannot isolate rate limits";
 
 async function registerClient(request: APIRequestContext) {
   const response = await request.post('/oauth/register', { headers: freshIp(), data: { redirect_uris: [REDIRECT], client_name: 'E2E Recruiter Bot' } });
@@ -126,6 +132,8 @@ test.describe('Discovery', () => {
 });
 
 test.describe('Authorization code flow', () => {
+  test.skip(!TARGETS_LOOPBACK, STATE_CHANGING_SKIP_REASON);
+
   test('consent, PKCE exchange, MCP and REST use, refresh rotation, revocation', async ({ page, request }) => {
     const clientId = await registerClient(request);
     const { verifier, challenge } = pkcePair();
@@ -275,6 +283,8 @@ test.describe('Authorization code flow', () => {
 });
 
 test.describe('auth.md agentic registration', () => {
+  test.skip(!TARGETS_LOOPBACK, STATE_CHANGING_SKIP_REASON);
+
   test('anonymous agent: read-only until a person claims it, then it can submit', async ({ page, request }) => {
     test.setTimeout(90_000);
     const ip = freshIp();
@@ -354,6 +364,8 @@ test.describe('auth.md agentic registration', () => {
 });
 
 test.describe('Opportunities', () => {
+  test.skip(!TARGETS_LOOPBACK, STATE_CHANGING_SKIP_REASON);
+
   test('invalid bodies are rejected and an approval may send at most three per day', async ({ page, request }) => {
     const clientId = await registerClient(request);
     const { verifier, challenge } = pkcePair();

@@ -14,7 +14,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // Routes on the proxied zone, not Custom Domains: the Worker answers every
   // request for both hostnames, in front of whatever the DNS records point at,
-  // so deleting a route is an instant rollback. The apex redirects to www
+  // so deleting a route falls back to the last pre-migration Vercel deployment.
+  // That works only until Vercel's origin certificate expires (2027-03-03):
+  // these routes answer /.well-known/acme-challenge/*, so Vercel cannot renew
+  // it (README "Hosting"). The apex redirects to www
   // through the zone's Single Redirect rule (README "Hosting"), which runs
   // before the Worker and static assets; next.config.ts is a fallback for
   // requests the Worker handles. The zone's AI Crawl Control and pay per crawl
