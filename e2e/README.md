@@ -37,7 +37,7 @@ Test artifacts (`test-results/`, `playwright-report/`, `blob-report/`, `playwrig
 | `legacy-urls.spec.ts` | URLs from earlier versions of the site (old `.html` pages and resume PDF paths) answer with permanent redirects to their current pages, Google and Yandex HTML verification files (`google<hex>.html`, `yandex_<hex>.html`) are exempt from the catch-all `.html` redirect, the old resume path serves the current PDF, and `ProfilePage` JSON-LD appears on `/` and `/resume` only |
 | `console-health.spec.ts` | Every page returns 200 and produces no console errors or page crashes |
 
-`helpers.ts` defines the page list with expected canonicals and the console-error filter: identifiable third-party noise and third-party resource-load failures are ignored, while same-origin failures (except Vercel-injected `/_vercel/` analytics scripts, which 404 under local `next start`) fail the suite.
+`helpers.ts` defines the page list with expected canonicals and the console-error filter: identifiable third-party noise and third-party resource-load failures are ignored, while same-origin failures fail the suite.
 
 ## CI
 

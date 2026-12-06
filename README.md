@@ -180,7 +180,7 @@ Leading technical delivery of **Basel IV market risk capital models** across the
 
 ## Website Development
 
-This repository also powers [www.shreejitverma.com](https://www.shreejitverma.com/) (Next.js 16, Tailwind CSS v4, deployed on Vercel).
+This repository also powers [www.shreejitverma.com](https://www.shreejitverma.com/) (Next.js 16, Tailwind CSS v4, hosted on Cloudflare Workers).
 
 ```bash
 npm run dev          # local dev server
@@ -188,10 +188,29 @@ npm run build        # production build
 npm run lint         # ESLint
 npm run typecheck    # TypeScript strict check
 npm run test:e2e     # full Playwright E2E suite (desktop + mobile)
+npm run cf:preview   # build with OpenNext and serve the Worker locally (http://localhost:8787)
+npm run cf:deploy    # build and deploy to production (CI does this on every push to main)
 ```
 
 The E2E suite (`e2e/`) covers every public page; `e2e/README.md` lists what each spec checks.
-CI runs lint, typecheck, and the full suite on every pull request (`.github/workflows/e2e.yml`).
+CI runs lint, typecheck, and the full suite on every pull request (`.github/workflows/e2e.yml`), once on `next start` and once on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment.
+
+### Hosting
+
+The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/cloudflare`); the domain, DNS, and registrar are on Cloudflare too.
+`wrangler.jsonc` declares everything the Worker uses, and `open-next.config.ts` the caching; `worker/index.ts` is the entry point.
+
+| Piece | What it does |
+| --- | --- |
+| Routes `www.shreejitverma.com/*`, `shreejitverma.com/*` | The Worker answers both proxied hostnames; the apex redirects to www (`next.config.ts`). Deleting a route is an instant rollback to whatever the DNS record points at. |
+| Static assets | `public/` and the Next.js build, served before the Worker runs; their caching is set in `public/_headers` |
+| R2 `shreejitverma-opennext-cache` + `NEXT_CACHE_DO_QUEUE` | ISR cache for the pages revalidated every 6 hours, and the queue that regenerates them once per stale page |
+| `AUTH_STORE` Durable Object (`worker/auth-store.ts`) | The authorization server's state, with atomic single-use and counter operations |
+| `WORKER_SELF_REFERENCE` | Lets the Markdown converter fetch this Worker's own HTML without leaving it |
+| `IMAGES` | `next/image` optimization through Cloudflare Images |
+
+`.github/workflows/deploy.yml` deploys every push to `main` (secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`), smoke-tests production, then runs IndexNow.
+After changing `wrangler.jsonc`, run `npm run cf:typegen` to regenerate `cloudflare-env.d.ts`.
 `scripts/enrich_books.py` enriches the reading-list dataset with cover images and descriptions from Open Library and Google Books; it is resumable and idempotent.
 `scripts/import_vault_covers.py` imports curated covers from the Obsidian vault (`Reading/Library/` notes and `Attachments/Covers/`) as 320px WebP files under `public/covers/`, matching books by title and author and never guessing: ambiguous matches, generated title-card covers, and titles listed in `scripts/cover_overrides.json` are skipped.
 Adding a title to that skip list also clears a vault cover it already received, so `enrich_books.py` fetches a hotlinked one on its next run.
@@ -217,10 +236,11 @@ The code lives in `app/lib/agent/`; `e2e/agent-ready.spec.ts` covers each endpoi
 | A2A agent | `/a2a` (JSON-RPC, protocol 1.0 and 0.3) | Deterministic retrieval, no LLM; Agent Card at `/.well-known/agent-card.json` |
 | WebMCP | inline `<head>` script | Registers five in-browser tools before `load` |
 | REST | `/resume.json` (JSON Resume), `/api/search?q=` | Described by `/openapi.json` |
+| Search for Agents | `/.well-known/search?q=` | The same search answered in Markdown ([Cloudflare's format](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/)), advertised by `agent:*` meta tags and the Markdown front matter |
 | Discovery | `/.well-known/api-catalog` (RFC 9727), `/.well-known/ai-catalog.json`, `/.well-known/agent-skills/index.json`, `/.well-known/did.json`, `/.well-known/poppy.json`, `Link` response headers | Catalogs point at each other and at every endpoint above |
 
 Markdown is fetched from this same deployment and converted per request (`app/lib/agent/markdown.ts`), so a Markdown response is marked `private`: the same URL serves HTML to browsers.
-If the Cloudflare proxy is enabled, the Vercel function's self-fetch of the canonical origin must be exempted from bot protection (for example with a WAF skip rule), otherwise the Markdown endpoints return 502.
+On Workers that fetch goes through the `WORKER_SELF_REFERENCE` service binding, so it never passes the zone's bot rules, cache, or pay per crawl.
 Adding a page to `SITE_PAGES` in `app/lib/agent/pages.ts` adds it to the sitemap, `llms.txt`, the Markdown rewrites, and the agent tools at once.
 
 ### Agent authentication
@@ -241,20 +261,20 @@ Access tokens are EdDSA JWTs (RFC 9068) that last 15 minutes; codes and refresh 
 Claiming an auth.md registration or revoking a grant takes effect immediately, because the resource server checks the grant behind every token.
 Each submission becomes an issue in the private repo `shreejitverma/opportunities`, with all submitted text fenced so it cannot inject Markdown or mentions; each approval may send 3 per day, and all agents together 30.
 
-Configuration (Vercel, all environments).
-On Vercel a missing or unusable key fails closed: auth endpoints answer 503, while the Markdown fetcher logs signing failures and sends unsigned requests.
+Configuration: Worker secrets (`npx wrangler secret put <NAME>`).
+A deployment with a missing or unusable key fails closed: auth endpoints answer 503, while the Markdown fetcher logs signing failures and sends unsigned requests.
 PKCS#8 values are normalized when pasted from environment variable UIs, including quoted values, escaped or flattened newlines, and a shell prompt line; values without usable key material return 503.
-Off Vercel the keys are generated per process and state lives in memory, so local runs and the e2e suite need nothing.
+Only with `AUTH_EPHEMERAL=1` (set by the Playwright config, and in `.dev.vars` for `npm run cf:preview`) or under `next dev` are the keys generated per process and state kept in memory, so local runs and the e2e suite need nothing.
 
 | Variable | Value |
 | --- | --- |
 | `AUTH_SIGNING_KEY` | Ed25519 private key, PKCS#8 PEM (`openssl genpkey -algorithm ed25519`); signs tokens |
 | `WEB_BOT_AUTH_KEY` | A second, separate Ed25519 key in the same format; signs outbound bot requests, with unsigned fallback on signing failure |
-| `REDIS_URL`, or `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Redis from the Vercel Marketplace, set automatically when connected: `REDIS_URL` (TCP, e.g. the Redis integration) or Upstash's REST pair |
 | `GITHUB_OPPORTUNITIES_TOKEN` | Fine-grained token with Issues read and write on `shreejitverma/opportunities` only |
 
 To rotate a key, replace the variable and redeploy: outstanding access tokens and identity assertions stop verifying, and agents re-authenticate.
-Because state is in memory locally, `npm run test:e2e` needs a fresh server; reusing one across many runs eventually hits the 30-per-day submission cap by design.
+State lives in the `AUTH_STORE` Durable Object on Workers.
+Because state is in memory under `next start`, `npm run test:e2e` needs a fresh server; reusing one across many runs eventually hits the 30-per-day submission cap by design.
 
 ### Search visibility
 

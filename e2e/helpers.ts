@@ -2,6 +2,10 @@ import type { ConsoleMessage } from '@playwright/test';
 
 export const SITE = 'https://www.shreejitverma.com';
 
+// The server under test: `next start` by default, or any running deployment
+// (e.g. the Worker from `npm run cf:preview`) through E2E_BASE_URL.
+export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
+
 export const ARTICLES: { path: string; published: string }[] = [
   { path: '/writing/frtb-for-engineers', published: '2026-10-09' },
   { path: '/writing/fpga-pre-trade-risk-gate', published: '2026-10-15' },
@@ -29,11 +33,7 @@ const IGNORED_CONSOLE_PATTERNS = [/visitor-badge/i, /third-party cookie/i];
 // failures indicate a broken first-party asset and must fail the suite.
 const RESOURCE_FAILURE_PATTERNS = [/net::ERR_/i, /Failed to load resource/i];
 
-const FIRST_PARTY_ORIGIN = 'http://localhost:3000';
-
-// Vercel injects these analytics scripts at the platform edge; under local
-// `next start` and CI they 404 without indicating a product defect.
-const IGNORED_FIRST_PARTY_PATHS = [/^\/_vercel\//];
+const FIRST_PARTY_ORIGIN = new URL(BASE_URL).origin;
 
 export function isIgnoredConsoleError(message: ConsoleMessage): boolean {
   const text = message.text();
@@ -45,8 +45,7 @@ export function isIgnoredConsoleError(message: ConsoleMessage): boolean {
     if (!url) return false;
     try {
       const parsed = new URL(url);
-      if (parsed.origin !== FIRST_PARTY_ORIGIN) return true;
-      return IGNORED_FIRST_PARTY_PATHS.some((pattern) => pattern.test(parsed.pathname));
+      return parsed.origin !== FIRST_PARTY_ORIGIN;
     } catch {
       return false;
     }

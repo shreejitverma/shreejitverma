@@ -3,7 +3,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { verify } from 'web-bot-auth';
 import { verifierFromJWK } from 'web-bot-auth/crypto';
 import { signedBotHeaders } from '../app/lib/agent/web-bot-auth';
-import { SITE } from './helpers';
+import { BASE_URL, SITE } from './helpers';
 
 // Agent authentication: OAuth 2.1 (dynamic registration, authorization code
 // with PKCE, refresh rotation, revocation), auth.md agentic registration with
@@ -25,10 +25,15 @@ function pkcePair() {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 }
 
-// Rate limits are per client IP. Vercel sets x-real-ip itself, so clients
-// cannot choose it in production; locally each test uses its own address so
-// one test's registrations never count against another's.
-const freshIp = () => ({ 'x-real-ip': `10.${randomBytes(3).join('.')}` });
+// Rate limits are per client IP (clientIp in app/lib/auth/http.ts): read from
+// cf-connecting-ip on Workers, where Cloudflare's edge overwrites it so
+// clients cannot choose it in production, and from x-real-ip under
+// `next start`. Locally each test uses its own address, sent as both, so one
+// test's registrations never count against another's.
+const freshIp = () => {
+  const ip = `10.${randomBytes(3).join('.')}`;
+  return { 'cf-connecting-ip': ip, 'x-real-ip': ip };
+};
 
 async function registerClient(request: APIRequestContext) {
   const response = await request.post('/oauth/register', { headers: freshIp(), data: { redirect_uris: [REDIRECT], client_name: 'E2E Recruiter Bot' } });
@@ -406,7 +411,7 @@ test.describe('Web Bot Auth', () => {
     const params = input.replace(/^binding0=/, '');
     expect(params).toContain('tag="http-message-signatures-directory"');
     expect(params).toContain(`keyid="${keys[0].kid}"`);
-    const base = `"@authority";req: localhost:3000\n"@signature-params": ${params}`;
+    const base = `"@authority";req: ${new URL(BASE_URL).host}\n"@signature-params": ${params}`;
     const signature = Buffer.from(response.headers()['signature'].match(/^binding0=:(.+):$/)![1], 'base64');
     const key = await webcrypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: keys[0].x }, 'Ed25519', false, ['verify']);
     expect(await webcrypto.subtle.verify('Ed25519', key, signature, new TextEncoder().encode(base))).toBe(true);

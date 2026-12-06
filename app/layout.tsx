@@ -60,8 +60,6 @@ export const metadata: Metadata = {
   },
 };
 
-import { SpeedInsights } from '@vercel/speed-insights/next';
-import { Analytics } from '@vercel/analytics/react';
 import BackgroundCanvas from '@/app/components/BackgroundCanvas';
 import { ThemeProvider } from '@/app/components/ThemeProvider';
 import { AGENT_SEARCH_FIELDS } from '@/app/lib/agent/agent-search';
@@ -98,8 +96,6 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
           <BackgroundCanvas />
           {children}
-          <SpeedInsights />
-          <Analytics />
         </ThemeProvider>
       </body>
     </html>

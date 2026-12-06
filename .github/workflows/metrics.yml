@@ -164,7 +164,9 @@ jobs:
             if [ ! -s "$path" ]; then
               echo "::error::missing card $f.svg"; status=1; continue
             fi
-            if ! head -c 2048 "$path" | grep -q '<svg'; then
+            # Process substitution, not a pipe: under pipefail, grep -q exiting
+            # early would SIGPIPE head and fail a valid card.
+            if ! grep -q '<svg' < <(head -c 2048 "$path"); then
               echo "::error::$f.svg is not an SVG"; rm -f "$path"; status=1; continue
             fi
             # Renderers report failures inside the image; never publish those.

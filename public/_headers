@@ -1,0 +1,17 @@
+# Cloudflare Workers static assets: response headers for files served from
+# public/ and the Next.js build (https://developers.cloudflare.com/workers/static-assets/headers/).
+# Assets are answered before the Worker runs, so next.config.ts headers() never
+# applies to them; this file is the only place their caching is set.
+
+# Content-hashed Next.js build output: safe to cache forever.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Book covers and images, cached for a year as under the previous vercel.json:
+# to change one, publish it under a new file name.
+/books/*
+  Cache-Control: public, max-age=31536000, immutable
+/covers/*
+  Cache-Control: public, max-age=31536000, immutable
+/images/*
+  Cache-Control: public, max-age=31536000, immutable
