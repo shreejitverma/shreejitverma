@@ -1,0 +1,75 @@
+{
+  "generatedAt": "2026-12-12T19:23:58+00:00",
+  "memberSince": 2017,
+  "lastYear": {
+    "contributions": 5773,
+    "commits": 5135,
+    "pullRequests": 502,
+    "reviews": 0,
+    "issues": 67,
+    "repositoriesContributedTo": 39,
+    "restrictedContributions": 0
+  },
+  "streak": {
+    "current": 42,
+    "longest": 42
+  },
+  "pullRequests": {
+    "merged": 495,
+    "open": 1,
+    "closed": 7
+  },
+  "repositories": {
+    "public": 66,
+    "stars": 233,
+    "forks": 96
+  },
+  "followers": 95,
+  "languages": [
+    {
+      "name": "Python",
+      "color": "#3572A5",
+      "share": 0.6495
+    },
+    {
+      "name": "TypeScript",
+      "color": "#3178c6",
+      "share": 0.1329
+    },
+    {
+      "name": "JavaScript",
+      "color": "#f1e05a",
+      "share": 0.1057
+    },
+    {
+      "name": "Shell",
+      "color": "#89e051",
+      "share": 0.0494
+    },
+    {
+      "name": "C++",
+      "color": "#f34b7d",
+      "share": 0.0422
+    },
+    {
+      "name": "C",
+      "color": "#555555",
+      "share": 0.0087
+    },
+    {
+      "name": "Java",
+      "color": "#b07219",
+      "share": 0.0035
+    },
+    {
+      "name": "TSQL",
+      "color": "#e38c00",
+      "share": 0.0017
+    },
+    {
+      "name": "Other",
+      "color": null,
+      "share": 0.0065
+    }
+  ]
+}
