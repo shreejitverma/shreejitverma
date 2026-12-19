@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ARTICLES, PAGES, SITE, TARGETS_LOOPBACK } from './helpers';
+import { ARTICLES, PAGES, SITE, TARGETS_LOOPBACK, instant } from './helpers';
 
 // Crawl efficiency: honest sitemap dates, revalidation with 304s, and the
-// Atom feed. XML is parsed with the browser's DOMParser so assertions are
+// RSS and JSON feeds. XML is parsed with the browser's DOMParser so assertions are
 // about the documents' meaning, not their text.
 
 async function parseXml(page: Page, path: string) {
@@ -24,7 +24,9 @@ test.describe('Sitemap dates', () => {
         lastmod: u.getElementsByTagName('lastmod')[0]?.textContent ?? null,
       }));
     });
-    const articleDates = new Map(ARTICLES.map(({ path, published }) => [`${SITE}${path}`, published]));
+    const articleDates = new Map(
+      ARTICLES.map(({ path, published, updated }) => [`${SITE}${path}`, instant(updated ?? published).toISOString().slice(0, 10)]),
+    );
     const expectedLocations = [...PAGES.map(({ canonical }) => canonical), `${SITE}/Shreejit_Verma_Resume.pdf`].sort();
     expect(entries.map(({ loc }) => loc).sort()).toEqual(expectedLocations);
     for (const { loc, lastmod } of entries) {
@@ -76,31 +78,56 @@ test.describe('Revalidation', () => {
   });
 });
 
-test.describe('Atom feed', () => {
-  test('is well-formed Atom listing every article, newest first', async ({ page }) => {
+test.describe('Feeds', () => {
+  const newestFirst = () =>
+    [...ARTICLES].sort((a, b) => instant(b.published).getTime() - instant(a.published).getTime()).map(({ path }) => `${SITE}${path}`);
+
+  test('/feed.xml is well-formed RSS 2.0 listing every article with full content, newest first', async ({ page, request }) => {
+    const response = await request.get('/feed.xml');
+    expect(response.headers()['content-type']).toContain('application/rss+xml');
     await parseXml(page, '/feed.xml');
     const feed = await page.evaluate(async () => {
       const doc = new DOMParser().parseFromString(await (await fetch('/feed.xml')).text(), 'application/xml');
-      const atom = 'http://www.w3.org/2005/Atom';
+      const content = 'http://purl.org/rss/1.0/modules/content/';
       return {
-        ns: doc.documentElement.namespaceURI,
-        self: doc.querySelector('feed > link[rel="self"]')?.getAttribute('href'),
-        entries: [...doc.getElementsByTagNameNS(atom, 'entry')].map((e) => ({
-          id: e.getElementsByTagNameNS(atom, 'id')[0].textContent,
-          published: e.getElementsByTagNameNS(atom, 'published')[0].textContent,
+        version: doc.documentElement.getAttribute('version'),
+        self: doc.querySelector('channel > link[rel="self"]')?.getAttribute('href'),
+        items: [...doc.querySelectorAll('item')].map((item) => ({
+          guid: item.querySelector('guid')?.textContent,
+          pubDate: item.querySelector('pubDate')?.textContent ?? '',
+          content: item.getElementsByTagNameNS(content, 'encoded')[0]?.textContent ?? '',
         })),
       };
     });
-    expect(feed.ns).toBe('http://www.w3.org/2005/Atom');
+    expect(feed.version).toBe('2.0');
     expect(feed.self).toBe(`${SITE}/feed.xml`);
-    const expectedEntries = ARTICLES
-      .map(({ path, published }) => ({ id: `${SITE}${path}`, published: `${published}T00:00:00Z` }))
-      .sort((a, b) => b.published.localeCompare(a.published));
-    expect(feed.entries).toEqual(expectedEntries);
+    expect(feed.items.map((item) => item.guid)).toEqual(newestFirst());
+    for (const item of feed.items) {
+      expect(Number.isNaN(Date.parse(item.pubDate)), item.pubDate).toBe(false);
+      expect(item.content.length, `${item.guid} has no content`).toBeGreaterThan(50);
+      // Relative URLs break in feed readers.
+      expect(item.content, item.guid ?? '').not.toMatch(/(href|src)="\/(?!\/)/);
+    }
   });
 
-  test('every page advertises the feed', async ({ page }) => {
+  test('/feed.json is JSON Feed 1.1 with the same items', async ({ request }) => {
+    const response = await request.get('/feed.json');
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('application/feed+json');
+    const feed = await response.json();
+    expect(feed.version).toBe('https://jsonfeed.org/version/1.1');
+    expect(feed.feed_url).toBe(`${SITE}/feed.json`);
+    expect(feed.items.map((item: { id: string }) => item.id)).toEqual(newestFirst());
+    for (const item of feed.items) {
+      expect(item.url).toBe(item.id);
+      expect(item.content_html.length).toBeGreaterThan(50);
+      expect(new Date(item.date_published).toISOString()).toBeTruthy();
+    }
+  });
+
+  test('every page advertises both feeds', async ({ page }) => {
     await page.goto('/resume');
-    await expect(page.locator('head link[rel="alternate"][type="application/atom+xml"]')).toHaveAttribute('href', '/feed.xml');
+    await expect(page.locator('head link[rel="alternate"][type="application/rss+xml"]')).toHaveAttribute('href', '/feed.xml');
+    await expect(page.locator('head link[rel="alternate"][type="application/feed+json"]')).toHaveAttribute('href', '/feed.json');
   });
 });

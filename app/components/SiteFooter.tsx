@@ -19,9 +19,9 @@ export default function SiteFooter() {
                 <Mail className='w-4 h-4' /> {CONTACT.email}
               </a>
             </li>
-            <li><a href={CONTACT.linkedin} target='_blank' rel='noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>LinkedIn</a></li>
-            <li><a href={CONTACT.github} target='_blank' rel='noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>GitHub</a></li>
-            <li><a href={CONTACT.scholar} target='_blank' rel='noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>Google Scholar</a></li>
+            <li><a href={CONTACT.linkedin} target='_blank' rel='me noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>LinkedIn</a></li>
+            <li><a href={CONTACT.github} target='_blank' rel='me noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>GitHub</a></li>
+            <li><a href={CONTACT.scholar} target='_blank' rel='me noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>Google Scholar</a></li>
             <li><a href={CONTACT.calendly} target='_blank' rel='noopener noreferrer' className='text-muted-foreground hover:text-primary transition-colors'>Book a call</a></li>
           </ul>
         </div>

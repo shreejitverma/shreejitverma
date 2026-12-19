@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL } from './e2e/helpers';
 
@@ -9,6 +11,21 @@ const externalBaseUrl = process.env.E2E_BASE_URL;
 // for the `next start` server and for test code that signs in-process.
 // Set here, before Playwright starts the server and its workers, so both inherit it.
 process.env.AUTH_EPHEMERAL ??= '1';
+
+// Build-time settings for the server this config builds (e2e/e2e.env): the
+// fixture articles and placeholder integration values. Not applied against
+// an external deployment, which was built with its own environment.
+if (!externalBaseUrl) {
+  for (const line of readFileSync(join(__dirname, 'e2e/e2e.env'), 'utf8').split('\n')) {
+    const match = /^([A-Z_]+)=(.*)$/.exec(line.trim());
+    if (match) process.env[match[1]] ??= match[2];
+  }
+}
+
+// giscus.app never resolves, so no spec depends on (or leaks requests to) a
+// third-party widget configured with placeholder values; e2e/writing.spec.ts
+// stubs it with page.route where it tests the widget.
+const launchOptions = { args: ['--host-resolver-rules=MAP giscus.app ~NOTFOUND'] };
 
 export default defineConfig({
   testDir: './e2e',
@@ -25,9 +42,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], launchOptions } },
     // Chromium-based mobile profile so CI only needs the chromium browser.
-    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    { name: 'mobile', use: { ...devices['Pixel 7'], launchOptions } },
   ],
   webServer: externalBaseUrl ? undefined : {
     command: 'npm run build && npm run start',

@@ -12,7 +12,8 @@ export interface SitePage {
   summary: string; // one line, shown in llms.txt and agent tool output
   changeFrequency: NonNullable<MetadataRoute.Sitemap[number]['changeFrequency']>;
   priority: number;
-  published?: string; // ISO date; article pages only
+  published?: string; // YYYY-MM-DD or ISO datetime; article pages only
+  updated?: string; // same format; when an article was last revised
 }
 
 export const SITE_PAGES: SitePage[] = [
@@ -54,7 +55,7 @@ export const SITE_PAGES: SitePage[] = [
   {
     path: '/writing',
     title: 'Writing',
-    summary: 'Technical articles on low-latency systems and market risk',
+    summary: 'Articles on low-latency systems, market risk, quantitative finance, and AI engineering',
     changeFrequency: 'weekly',
     priority: 0.8,
   },
@@ -65,6 +66,7 @@ export const SITE_PAGES: SitePage[] = [
     changeFrequency: 'yearly' as const,
     priority: 0.8,
     published: article.published,
+    ...(article.updated ? { updated: article.updated } : {}),
   })),
   {
     path: '/value-investing',

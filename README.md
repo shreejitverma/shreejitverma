@@ -189,13 +189,16 @@ npm run dev          # local dev server
 npm run build        # production build
 npm run lint         # ESLint
 npm run typecheck    # TypeScript strict check
+npm test             # unit tests (Vitest, tests/unit)
 npm run test:e2e     # full Playwright E2E suite (desktop + mobile)
+npm run content      # compile content/writing/*.mdx (also runs before dev, build, and typecheck)
 npm run cf:preview   # build with OpenNext and serve the Worker locally (http://localhost:8787)
 npm run cf:deploy    # build and deploy to production (CI does this on every push to main)
 ```
 
 The E2E suite (`e2e/`) covers every public page; `e2e/README.md` lists what each spec checks.
-CI runs lint, typecheck, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment, and the state-changing auth flows run only against loopback hosts.
+Articles are hand-written pages under `app/writing/<slug>/` or Markdown files in `content/writing/<slug>.mdx`, the format Flywheel publishes; [docs/flywheel-content.md](docs/flywheel-content.md) has the frontmatter contract, the setup for giscus comments, the newsletter, and webmentions, and the reasoning behind each frontend decision.
+CI runs lint, typecheck, unit tests, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment, and the state-changing auth flows run only against loopback hosts.
 
 ### Hosting
 
@@ -285,9 +288,9 @@ Because state is in memory under `next start`, `npm run test:e2e` needs a fresh 
 
 - Structured data (`app/lib/structured-data.ts`) is derived from `app/lib/profile.ts` and `app/lib/open-source.ts`, so search engines and AI assistants see the same employer, titles, and degrees as readers; `ProfilePage` is declared only on `/` and `/resume`.
 - `.github/workflows/indexnow.yml` submits every sitemap URL to IndexNow (Bing, which also backs ChatGPT search and Copilot, plus Yandex, Seznam, Naver, and Yep) after each successful production deployment; `python3 scripts/indexnow.py --dry-run` previews the payload.
-- The sitemap sets `lastmod` only from real dates (article publication), never the build time, so search engines can trust it.
+- The sitemap sets `lastmod` only from real dates (an article's revision, else its publication), never the build time, so search engines can trust it.
 - Agent and discovery endpoints send a strong `ETag` and answer a matching `If-None-Match` with `304 Not Modified`, so revalidating crawlers transfer nothing.
-- `/feed.xml` is an Atom feed of the articles, linked from every page and from `llms.txt`.
+- `/feed.xml` (RSS 2.0) and `/feed.json` (JSON Feed 1.1) carry every article, Markdown articles in full, and are advertised from every page and from `llms.txt`.
 - URLs from earlier versions of the site, including old resume PDF paths, permanently redirect to their current pages (`LEGACY_REDIRECTS` in `next.config.ts`), so their ranking signals carry over instead of ending in a 404.
 
 ---

@@ -63,7 +63,7 @@ export function personNode() {
       })),
     ],
     knowsAbout: KNOWS_ABOUT,
-    sameAs: [CONTACT.linkedin, CONTACT.github, CONTACT.scholar, 'https://x.com/shreejitverma'],
+    sameAs: [CONTACT.linkedin, CONTACT.github, CONTACT.scholar, CONTACT.x],
   };
 }
 

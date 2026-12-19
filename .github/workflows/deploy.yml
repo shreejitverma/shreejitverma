@@ -8,6 +8,12 @@ name: Deploy
 #   CLOUDFLARE_API_TOKEN   Account: Workers Scripts Edit, Workers R2 Storage Edit;
 #                          Zone (shreejitverma.com): Workers Routes Edit
 #   CLOUDFLARE_ACCOUNT_ID  the account that owns the zone
+#
+# Optional repository variables (Settings > Secrets and variables > Actions >
+# Variables), read at build time; each integration is off while unset. Setup:
+# docs/flywheel-content.md.
+#   GISCUS_REPO, GISCUS_REPO_ID, GISCUS_CATEGORY, GISCUS_CATEGORY_ID
+#   NEWSLETTER_URL, WEBMENTION_ENDPOINT
 on:
   push:
     branches: [main]
@@ -32,6 +38,12 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GISCUS_REPO: ${{ vars.GISCUS_REPO }}
+      GISCUS_REPO_ID: ${{ vars.GISCUS_REPO_ID }}
+      GISCUS_CATEGORY: ${{ vars.GISCUS_CATEGORY }}
+      GISCUS_CATEGORY_ID: ${{ vars.GISCUS_CATEGORY_ID }}
+      NEWSLETTER_URL: ${{ vars.NEWSLETTER_URL }}
+      WEBMENTION_ENDPOINT: ${{ vars.WEBMENTION_ENDPOINT }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
