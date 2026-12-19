@@ -105,4 +105,18 @@ describe('lastRevision', () => {
     expect(lastRevision('2026-12-19T09:30:00-05:00', '2026-12-19T15:00:00-05:00')).toBe('2026-12-19T15:00:00-05:00');
     expect(lastRevision('2026-12-19T09:30:00-05:00', '2026-12-19')).toBe('2026-12-19T09:30:00-05:00');
   });
+
+  it('dates a later-day bare revision after a late-evening publication (the JSON-LD dateModified and og modified_time)', () => {
+    // 22:00 New York time is 03:00Z the next UTC day, after midnight UTC of the revision day.
+    const published = '2026-12-19T22:00:00-05:00';
+    const revised = lastRevision(published, '2026-12-20');
+    expect(calendarDay(revised)).toBe('2026-12-20');
+    expect(toInstant(revised).toISOString()).toBe('2026-12-20T05:00:00.000Z');
+    expect(toInstant(revised).getTime()).toBeGreaterThan(toInstant(published).getTime());
+  });
+
+  it('never dates a revision before its publication', () => {
+    expect(lastRevision('2026-12-19', '2026-12-19T01:00:00+05:00')).toBe('2026-12-19');
+    expect(lastRevision('2026-12-19T09:30:00.123456Z', '2026-12-21')).toBe('2026-12-21T00:00:00Z');
+  });
 });

@@ -33,6 +33,8 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // build machine's time zone, and feed order could change between machines.
 const DATETIME = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
+const OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/;
+
 function isRealCalendarDate(year: number, month: number, day: number): boolean {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -65,10 +67,18 @@ export function isNotBefore(later: string, earlier: string): boolean {
 }
 
 // The last revision as one point in time for machine-readable dates (sitemap
-// lastmod, feed dates, JSON-LD dateModified): `updated` unless, as a bare date
-// on the publication day, its midnight would precede the publication itself.
+// lastmod, feed dates, JSON-LD dateModified), never before the publication. A
+// bare-date revision of a datetime publication names the author's local day:
+// on the publication day it adds nothing, and on a later day it starts at
+// local midnight in the publication's offset, which is after the publication.
 export function lastRevision(published: string, updated?: string): string {
-  return updated && toInstant(updated) >= toInstant(published) ? updated : published;
+  if (!updated) return published;
+  let revised = updated;
+  if (DATE.test(updated) && !DATE.test(published)) {
+    if (calendarDay(updated) === calendarDay(published)) return published;
+    revised = `${updated}T00:00:00${OFFSET.exec(published)?.[0] ?? 'Z'}`;
+  }
+  return toInstant(revised) >= toInstant(published) ? revised : published;
 }
 
 const publishDate = z

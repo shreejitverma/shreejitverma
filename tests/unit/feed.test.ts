@@ -53,7 +53,7 @@ describe('RSS 2.0', () => {
     expect(rss).toContain('<description>Articles &amp; notes</description>');
     expect(rss).toContain(`<atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml"/>`);
     // The newest change is the newer item's update, not the build time.
-    expect(rss).toContain('<lastBuildDate>Thu, 03 Dec 2026 00:00:00 GMT</lastBuildDate>');
+    expect(rss).toContain('<lastBuildDate>Thu, 03 Dec 2026 05:00:00 GMT</lastBuildDate>');
   });
 
   it('lists items newest first with RFC 822 dates and escaped text', () => {
@@ -102,7 +102,7 @@ describe('JSON Feed 1.1', () => {
       url: `${SITE}/writing/newer`,
       external_url: 'https://elsewhere.example.org/original',
       date_published: '2026-12-01T14:30:00Z',
-      date_modified: '2026-12-03T00:00:00Z',
+      date_modified: '2026-12-03T05:00:00Z',
       image: `${SITE}/images/cover.png`,
     });
     expect(first.content_html.endsWith(`<hr><p><em>${escapeXml(FINANCE_DISCLAIMER)}</em></p>`)).toBe(true);
@@ -116,6 +116,14 @@ describe('JSON Feed 1.1', () => {
 });
 
 describe('revision dates', () => {
+  it('reports a later-day bare-date revision of a late-evening publication as a change', () => {
+    const lateEvening = item({ published: '2026-12-19T22:00:00-05:00', updated: '2026-12-20' });
+    const [entry] = buildJsonFeed(channel, [lateEvening]).items;
+    expect(entry).toMatchObject({ date_published: '2026-12-20T03:00:00Z', date_modified: '2026-12-20T05:00:00Z' });
+    expect(Date.parse(entry.date_modified!)).toBeGreaterThan(Date.parse(entry.date_published));
+    expect(buildRss(channel, [lateEvening])).toContain('<lastBuildDate>Sun, 20 Dec 2026 05:00:00 GMT</lastBuildDate>');
+  });
+
   // A bare-date update on the publication day must not move the feed's last change before the publication.
   const sameDay = item({ published: '2026-12-19T09:30:00-05:00', updated: '2026-12-19' });
 
