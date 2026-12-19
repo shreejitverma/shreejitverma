@@ -30,19 +30,34 @@ export interface LoadResult {
 
 const toPosix = (path: string) => path.split(sep).join('/');
 
-export function localImageSizer(root: string): (sitePath: string) => ImageSize | null {
-  const cache = new Map<string, ImageSize | null>();
+function measureImage(root: string, sitePath: string): ImageSize | string {
+  let path: string;
+  try {
+    path = decodeURIComponent(sitePath);
+  } catch {
+    return 'is not a valid path: write a literal % as %25';
+  }
+  const file = join(root, 'public', path);
+  if (path.includes('..') || !existsSync(file)) return 'does not exist under public/';
+  let size: ImageSize | undefined;
+  try {
+    const { width, height } = imageSize(readFileSync(file));
+    size = width && height ? { width, height } : undefined;
+  } catch {
+    size = undefined;
+  }
+  return size ?? 'is not a readable image: the file is damaged or not a PNG, JPEG, WebP, AVIF, or GIF';
+}
+
+export function localImageSizer(root: string): (sitePath: string) => ImageSize | string {
+  const cache = new Map<string, ImageSize | string>();
   return (sitePath) => {
-    if (!cache.has(sitePath)) {
-      const file = join(root, 'public', decodeURIComponent(sitePath));
-      let size: ImageSize | null = null;
-      if (!sitePath.includes('..') && existsSync(file)) {
-        const { width, height } = imageSize(readFileSync(file));
-        size = width && height ? { width, height } : null;
-      }
-      cache.set(sitePath, size);
+    let result = cache.get(sitePath);
+    if (result === undefined) {
+      result = measureImage(root, sitePath);
+      cache.set(sitePath, result);
     }
-    return cache.get(sitePath) ?? null;
+    return result;
   };
 }
 
@@ -79,7 +94,7 @@ export function splitFrontmatter(source: string): Split | string {
 export function compileArticle(
   source: string,
   file: string,
-  sizer: (sitePath: string) => ImageSize | null,
+  sizer: (sitePath: string) => ImageSize | string,
 ): { article?: MdxArticle; errors: string[] } {
   const errors: string[] = [];
   const fail = (message: string, line?: number) => errors.push(`${file}${line ? `:${line}` : ''}: ${message}`);
@@ -115,8 +130,8 @@ export function compileArticle(
   let cover: MdxArticle['cover'];
   if (parsed.success && parsed.data.cover && parsed.data.cover_alt) {
     const size = sizer(parsed.data.cover);
-    if (size) cover = { src: parsed.data.cover, alt: parsed.data.cover_alt, ...size };
-    else fail(`cover: ${parsed.data.cover} does not exist under public/`);
+    if (typeof size === 'string') fail(`cover: ${parsed.data.cover} ${size}`);
+    else cover = { src: parsed.data.cover, alt: parsed.data.cover_alt, ...size };
   }
 
   const body = renderMarkdown(split.body, { localImageSize: sizer, firstLine: split.bodyLine });

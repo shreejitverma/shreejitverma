@@ -92,11 +92,20 @@ test.describe('Feeds', () => {
       return {
         version: doc.documentElement.getAttribute('version'),
         self: doc.querySelector('channel > link[rel="self"]')?.getAttribute('href'),
-        items: [...doc.querySelectorAll('item')].map((item) => ({
-          guid: item.querySelector('guid')?.textContent,
-          pubDate: item.querySelector('pubDate')?.textContent ?? '',
-          content: item.getElementsByTagNameNS(content, 'encoded')[0]?.textContent ?? '',
-        })),
+        items: [...doc.querySelectorAll('item')].map((item) => {
+          const html = item.getElementsByTagNameNS(content, 'encoded')[0]?.textContent ?? '';
+          // Relative URLs break in feed readers. Only real attributes count:
+          // HTML shown as code (&#x3C;a href="/x">) is text, and stays as written.
+          const relativeUrls = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[href],[src]')]
+            .flatMap((el) => [el.getAttribute('href'), el.getAttribute('src')])
+            .filter((url): url is string => url !== null && /^(?:\/(?!\/)|#)/.test(url));
+          return {
+            guid: item.querySelector('guid')?.textContent,
+            pubDate: item.querySelector('pubDate')?.textContent ?? '',
+            content: html,
+            relativeUrls,
+          };
+        }),
       };
     });
     expect(feed.version).toBe('2.0');
@@ -105,8 +114,7 @@ test.describe('Feeds', () => {
     for (const item of feed.items) {
       expect(Number.isNaN(Date.parse(item.pubDate)), item.pubDate).toBe(false);
       expect(item.content.length, `${item.guid} has no content`).toBeGreaterThan(50);
-      // Relative URLs break in feed readers.
-      expect(item.content, item.guid ?? '').not.toMatch(/(href|src)="\/(?!\/)/);
+      expect(item.relativeUrls, item.guid ?? '').toEqual([]);
     }
   });
 

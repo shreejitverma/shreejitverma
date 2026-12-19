@@ -55,7 +55,7 @@ describe('code samples in feed content', () => {
     '',
     '![A > B chart](https://cdn.example.com/c.png)',
   ].join('\n');
-  const { html, issues } = renderMarkdown(body, { localImageSize: () => null });
+  const { html, issues } = renderMarkdown(body, { localImageSize: () => 'does not exist under public/' });
   const sample = item({ url: `${SITE}/writing/older`, contentHtml: html });
 
   it('keeps HTML shown as code verbatim in both feeds while real links become absolute', () => {

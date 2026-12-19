@@ -47,7 +47,7 @@ The build rejects, with the file and line:
 - raw HTML and JSX (`<div>`, `<Chart />`, `<Chart data={[1, 2]} />`), MDX comments (`{/* note */}`), and MDX `import`/`export` lines;
 - `#` level-1 headings (the title is the page's only `h1`);
 - links or images with a scheme other than `http`, `https`, or `mailto`, and protocol-relative URLs;
-- images without alt text, site images (`/images/...`) that do not exist in `public/`, and relative image paths;
+- images without alt text, site images (`/images/...`) that do not exist in `public/` or are not readable images, malformed `%` escapes in image paths, and relative image paths;
 - an empty body.
 
 Other GFM syntax (strikethrough, task lists, footnotes, bare-URL autolinks) is not enabled and renders as literal text.

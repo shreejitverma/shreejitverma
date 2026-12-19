@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { compileArticle, loadArticles, renderModule, splitFrontmatter } from '@/app/lib/content/loader';
+import { compileArticle, loadArticles, localImageSizer, renderModule, splitFrontmatter } from '@/app/lib/content/loader';
 import { renderMarkdown, urlProblem } from '@/app/lib/content/markdown';
 
 const FILE = 'content/writing/an-article.mdx';
-const noImages = () => null;
+const noImages = () => 'does not exist under public/';
 const square = () => ({ width: 640, height: 640 });
 
 const frontmatter = (patch: Record<string, string> = {}) => {
@@ -153,6 +153,48 @@ describe('renderMarkdown', () => {
     expect(urlProblem('#section')).toBeNull();
     expect(urlProblem('//example.com')).toMatch(/protocol-relative/);
     expect(urlProblem(' JavaScript:alert(1)')).toMatch(/not allowed/);
+  });
+});
+
+describe('localImageSizer', () => {
+  // A 3x2 PNG: signature, then IHDR with big-endian width 3 and height 2 (PNG spec, section 11.2.2).
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d494844520000000300000002080600000000000000', 'hex');
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'images-'));
+    mkdirSync(join(root, 'public/images'), { recursive: true });
+    writeFileSync(join(root, 'public/images/chart one.png'), PNG);
+    writeFileSync(join(root, 'public/images/page.png'), '<!doctype html><title>Not an image</title>');
+    writeFileSync(join(root, 'secret.png'), PNG);
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('measures an image under public/, decoding the site path', () => {
+    expect(localImageSizer(root)('/images/chart%20one.png')).toEqual({ width: 3, height: 2 });
+  });
+
+  it('explains why a path cannot be used instead of throwing', () => {
+    const sizer = localImageSizer(root);
+    expect(sizer('/images/100%.png')).toMatch(/^is not a valid path/);
+    expect(sizer('/images/page.png')).toMatch(/^is not a readable image/);
+    expect(sizer('/images/none.png')).toBe('does not exist under public/');
+    expect(sizer('/%2e%2e/secret.png')).toBe('does not exist under public/');
+  });
+
+  it('reports a bad body image at its line and a bad cover in the file', () => {
+    const sizer = localImageSizer(root);
+    const { errors } = compileArticle(
+      source('Intro.\n\n![A chart](/images/100%.png)\n\n![A page](/images/page.png)\n', { cover: '/images/page.png', cover_alt: 'A page' }),
+      FILE,
+      sizer,
+    );
+    // 12 frontmatter lines (fences included) and a blank line put "Intro." on line 14.
+    expect(errors).toEqual([
+      `${FILE}: cover: /images/page.png is not a readable image: the file is damaged or not a PNG, JPEG, WebP, AVIF, or GIF`,
+      `${FILE}:16: image "/images/100%.png" is not a valid path: write a literal % as %25`,
+      `${FILE}:18: image "/images/page.png" is not a readable image: the file is damaged or not a PNG, JPEG, WebP, AVIF, or GIF`,
+    ]);
   });
 });
 

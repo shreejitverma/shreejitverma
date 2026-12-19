@@ -33,9 +33,9 @@ export interface ImageSize {
 }
 
 export interface RenderOptions {
-  // Size of an image under public/ by its site path ('/images/a.png'), or
-  // null when the file does not exist.
-  localImageSize: (sitePath: string) => ImageSize | null;
+  // Size of an image under public/ by its site path ('/images/a.png'), or why
+  // it cannot be used, such as 'does not exist under public/'.
+  localImageSize: (sitePath: string) => ImageSize | string;
   // Line of the body's first line in the source file, so issues point at the
   // file the author edits rather than at the body alone.
   firstLine?: number;
@@ -125,10 +125,11 @@ function check(tree: MdastRoot, options: RenderOptions): BodyIssue[] {
         }
         if (node.type === 'image') {
           const problem = urlProblem(node.url);
+          const local = !problem && node.url.startsWith('/') ? options.localImageSize(node.url) : undefined;
           if (problem) {
             issues.push({ line: at(node), message: `image ${JSON.stringify(node.url)}: ${problem}` });
-          } else if (node.url.startsWith('/') && !options.localImageSize(node.url)) {
-            issues.push({ line: at(node), message: `image ${JSON.stringify(node.url)} does not exist under public/` });
+          } else if (typeof local === 'string') {
+            issues.push({ line: at(node), message: `image ${JSON.stringify(node.url)} ${local}` });
           } else if (!node.url.startsWith('/') && !/^https:\/\//i.test(node.url)) {
             issues.push({ line: at(node), message: `image ${JSON.stringify(node.url)}: use a site path (/images/...) or an https URL` });
           }
@@ -149,10 +150,10 @@ function rehypeArticle(options: RenderOptions) {
     visit(tree, 'element', (node: Element, index, parent) => {
       if (node.tagName === 'img') {
         const src = String(node.properties.src ?? '');
-        const size = src.startsWith('/') ? options.localImageSize(src) : null;
+        const size = src.startsWith('/') ? options.localImageSize(src) : undefined;
         node.properties = {
           ...node.properties,
-          ...(size ? { width: size.width, height: size.height } : {}),
+          ...(typeof size === 'object' ? { width: size.width, height: size.height } : {}),
           loading: 'lazy',
           decoding: 'async',
         };
