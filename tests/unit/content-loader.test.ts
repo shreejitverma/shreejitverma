@@ -104,8 +104,20 @@ describe('renderMarkdown', () => {
     ['missing local images', '![A chart](/images/none.png)', 'does not exist under public/'],
     ['relative image paths', '![A chart](chart.png)', 'use a site path (/images/...) or an https URL'],
     ['an empty body', '\n\n', 'the body is empty'],
+    ['JSX with an expression prop CommonMark reads as text', 'See <Chart data={[1, 2, 3]} /> here.', 'JSX and MDX expressions are not allowed'],
+    ['a JSX component on its own line', 'Intro\n<Callout type="note" body={a b} />', 'JSX and MDX expressions are not allowed'],
+    ['MDX comments', '{/* note to self */}', 'JSX and MDX expressions are not allowed'],
   ])('rejects %s', (_, body, expected) => {
     expect(issues(body).some((m) => m.includes(expected)), issues(body).join('\n')).toBe(true);
+  });
+
+  it.each([
+    ['C++ generics in prose', 'A std::map<Price, Level> indexes the book, and std::vector<std::pair<int, int>> holds fills.'],
+    ['comparisons and braces in prose', 'Costs fall when n <N, so f(x) = {x} and a < B /> c hold.'],
+    ['JSX shown as inline code', 'Write `<Chart data={[1, 2]} />` in a component, not here.'],
+    ['JSX shown in a code block', '```tsx\n<Chart data={[1, 2, 3]} />\n{/* note */}\n```'],
+  ])('accepts %s', (_, body) => {
+    expect(issues(body)).toEqual([]);
   });
 
   it('renders GFM tables in a focusable scroll region', () => {

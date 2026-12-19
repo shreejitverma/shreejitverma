@@ -29,7 +29,7 @@ The body starts here. Sections start at `##`.
 | `slug` | yes | Kebab-case (`a-z`, `0-9`, single hyphens) and equal to the file name. |
 | `summary` | yes | Text, at most 280 characters; the page description, feed summary, and card subtitle. |
 | `published` | yes | `YYYY-MM-DD` (midnight UTC) or an ISO 8601 datetime with an offset, such as `2026-12-19T09:30:00-05:00`. |
-| `updated` | no | Same format, not earlier than `published`; becomes `dateModified`, `article:modified_time`, the feed's `date_modified`, and the sitemap `lastmod`. |
+| `updated` | no | Same format, not earlier than `published` (a bare date only needs to be on or after the publication day); becomes `dateModified`, `article:modified_time`, the feed's `date_modified`, and the sitemap `lastmod`. |
 | `pillar` | yes | One of `open_source`, `cryozen`, `finance`, `ai_engineering`, `journey`, `learning`. |
 | `tags` | yes | A list (it may be empty) of distinct strings. |
 | `finance` | yes | `true` or `false`. `true` appends "Not investment advice. Views are my own and not those of my employer." to the page and both feeds. |
@@ -44,7 +44,7 @@ YAML is parsed as YAML 1.2: an unquoted date stays a string and `yes`/`no` are n
 The body is CommonMark plus GFM tables, parsed as Markdown rather than evaluated as MDX.
 The build rejects, with the file and line:
 
-- raw HTML and JSX (`<div>`, `<Chart />`) and MDX `import`/`export` lines;
+- raw HTML and JSX (`<div>`, `<Chart />`, `<Chart data={[1, 2]} />`), MDX comments (`{/* note */}`), and MDX `import`/`export` lines;
 - `#` level-1 headings (the title is the page's only `h1`);
 - links or images with a scheme other than `http`, `https`, or `mailto`, and protocol-relative URLs;
 - images without alt text, site images (`/images/...`) that do not exist in `public/`, and relative image paths;
@@ -58,7 +58,7 @@ A bad file fails the build with every problem listed at once:
 ```text
 content: 2 problems in content/writing:
 
-  content/writing/frtb-backtesting.mdx: summary: summary must be at most 280 characters
+  content/writing/frtb-backtesting.mdx: summary must be at most 280 characters
   content/writing/frtb-backtesting.mdx:23: every image needs alt text: ![what the image shows](/path.png)
 ```
 
@@ -161,7 +161,7 @@ Each decision states what was chosen, why, what was rejected, and the failure it
 ### 10. Feeds are static, deterministic, and self-contained
 
 - Decision: `/feed.xml` (RSS 2.0 with `content:encoded`) and `/feed.json` (JSON Feed 1.1) are force-static routes built from `ARTICLES` by pure functions in `app/lib/content/feed.ts`.
-  Every relative URL in the content becomes absolute, `]]>` inside content is split across CDATA sections, `lastBuildDate` is the newest publication or revision (never the build time), and finance pieces get the disclaimer appended.
+  Every relative URL in the content becomes absolute (an in-page `#fragment` link points at the article's page), `]]>` inside content is split across CDATA sections, `lastBuildDate` is the newest publication or revision (never the build time), and finance pieces get the disclaimer appended.
 - Rationale: feed readers resolve relative URLs inconsistently, and a feed that changes on every deploy makes readers re-download it for nothing.
 - Rejected: Atom, which the site served at `/feed.xml` before; RSS 2.0 is the format Flywheel's syndication targets and most importers expect, and the URL is unchanged, so existing subscribers keep working.
 - Failure prevented: broken images and links in feed readers, a malformed feed from one unlucky string, and a syndicated finance piece without its disclaimer.

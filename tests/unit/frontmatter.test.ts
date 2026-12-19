@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarDay, frontmatterSchema, isValidPublishDate, toInstant } from '@/app/lib/content/schema';
+import { calendarDay, frontmatterSchema, isValidPublishDate, lastRevision, toInstant } from '@/app/lib/content/schema';
 
 const valid = {
   title: 'A title',
@@ -33,6 +33,14 @@ describe('frontmatter schema', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ['a bare-date update on the day of a datetime publication', '2026-12-19T09:30:00-05:00', '2026-12-19'],
+    ['a datetime update on the day of a bare-date publication', '2026-12-19', '2026-12-19T01:00:00+05:00'],
+    ['a same-day revision a few hours later', '2026-12-19T09:30:00-05:00', '2026-12-19T15:00:00-05:00'],
+  ])('accepts %s', (_, published, updated) => {
+    expect(messages({ ...valid, published, updated })).toEqual([]);
+  });
+
   it.each(['open_source', 'cryozen', 'finance', 'ai_engineering', 'journey', 'learning'])('accepts pillar %s', (pillar) => {
     expect(messages({ ...valid, pillar })).toEqual([]);
   });
@@ -55,6 +63,16 @@ describe('frontmatter schema', () => {
     ['a cover that is not a site image path', { cover: 'https://cdn.example.com/a.png', cover_alt: 'x' }, 'cover: must be a site path'],
     ['an http canonical', { canonical: 'http://example.com/a' }, 'canonical: canonical must be an absolute https URL'],
     ['updated before published', { updated: '2026-12-18' }, 'updated: updated must not be earlier than published'],
+    [
+      'a bare-date update before a datetime publication',
+      { published: '2026-12-19T09:30:00-05:00', updated: '2026-12-18' },
+      'updated: updated must not be earlier than published',
+    ],
+    [
+      'a datetime update earlier the same day',
+      { published: '2026-12-19T09:30:00-05:00', updated: '2026-12-19T09:00:00-05:00' },
+      'updated: updated must not be earlier than published',
+    ],
     ['a misspelled key', { sumary: 'x' }, ': unknown field(s): sumary'],
   ])('rejects %s', (_, patch, expected) => {
     const errors = messages({ ...valid, ...patch });
@@ -68,11 +86,23 @@ describe('publish dates', () => {
     expect(isValidPublishDate('2026-02-29')).toBe(false);
     expect(isValidPublishDate('2026-12-19T23:59:59.123+05:30')).toBe(true);
     expect(isValidPublishDate('2026-12-19T24:00:00Z')).toBe(false);
+    // Python's datetime.isoformat() writes microseconds; RFC 3339 allows any number of fraction digits.
+    expect(isValidPublishDate('2026-12-19T09:30:00.123456-05:00')).toBe(true);
+    expect(isValidPublishDate('2026-12-19T09:30:00.-05:00')).toBe(false);
   });
 
   it('places a bare date at midnight UTC and keeps the author\'s calendar day', () => {
     expect(toInstant('2026-12-19').toISOString()).toBe('2026-12-19T00:00:00.000Z');
     expect(toInstant('2026-12-19T22:00:00-05:00').toISOString()).toBe('2026-12-20T03:00:00.000Z');
     expect(calendarDay('2026-12-19T22:00:00-05:00')).toBe('2026-12-19');
+  });
+});
+
+describe('lastRevision', () => {
+  it('is the update unless a bare-date update would precede the publication instant', () => {
+    expect(lastRevision('2026-12-19')).toBe('2026-12-19');
+    expect(lastRevision('2026-12-19', '2026-12-21')).toBe('2026-12-21');
+    expect(lastRevision('2026-12-19T09:30:00-05:00', '2026-12-19T15:00:00-05:00')).toBe('2026-12-19T15:00:00-05:00');
+    expect(lastRevision('2026-12-19T09:30:00-05:00', '2026-12-19')).toBe('2026-12-19T09:30:00-05:00');
   });
 });

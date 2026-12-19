@@ -72,6 +72,12 @@ function remarkGfmTables(this: Processor) {
   (data.fromMarkdownExtensions ??= []).push(gfmTableFromMarkdown());
 }
 
+// JSX that CommonMark does not recognise as an HTML tag (an expression prop
+// with spaces, such as <Chart data={[1, 2]} />) and MDX comments ({/* */})
+// arrive as plain text and would be published literally. A component tag
+// starts a line or follows whitespace, so prose like vector<Order> is fine.
+const JSX_IN_TEXT = /\{\/\*|(?:^|\s)<[A-Z][\w.]*(?=[\s/>])[^<>]*?(?:=\{|\/>)/m;
+
 function check(tree: MdastRoot, options: RenderOptions): BodyIssue[] {
   const issues: BodyIssue[] = [];
   const offset = (options.firstLine ?? 1) - 1;
@@ -85,6 +91,14 @@ function check(tree: MdastRoot, options: RenderOptions): BodyIssue[] {
           line: at(node),
           message: `raw HTML and JSX are not allowed in the body (found ${JSON.stringify(node.value.trim().slice(0, 40))}); use Markdown`,
         });
+        break;
+      case 'text':
+        if (JSX_IN_TEXT.test(node.value)) {
+          issues.push({
+            line: at(node),
+            message: `JSX and MDX expressions are not allowed in the body (found ${JSON.stringify(node.value.trim().slice(0, 40))}); use Markdown, or code formatting to show code`,
+          });
+        }
         break;
       case 'heading':
         if (node.depth === 1) {

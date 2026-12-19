@@ -16,7 +16,8 @@ const item = (patch: Partial<FeedItem> = {}): FeedItem => ({
   canonical: `${SITE}/writing/older`,
   title: 'Older <post>',
   summary: 'Summary with "quotes" & ampersands',
-  contentHtml: '<p>Body with <a href="/writing">a link</a> and <img src="/images/a.png" alt="A"> and <a href="https://x.com/a">x</a></p>',
+  contentHtml:
+    '<p>Body with <a href="/writing">a link</a> and <img src="/images/a.png" alt="A"> and <a href="https://x.com/a">x</a> and <a href="#expected-shortfall">see below</a></p>',
   published: '2026-10-09',
   tags: ['Risk & Capital'],
   finance: false,
@@ -35,9 +36,10 @@ const newer = item({
 });
 
 describe('absolutizeUrls', () => {
-  it('rewrites site-relative href and src only', () => {
-    expect(absolutizeUrls('<a href="/a">x</a><img src="/b.png"><a href="//cdn.example.com/c">y</a><a href="#d">z</a>', SITE)).toBe(
-      `<a href="${SITE}/a">x</a><img src="${SITE}/b.png"><a href="//cdn.example.com/c">y</a><a href="#d">z</a>`,
+  it('rewrites site-relative href and src, and points fragment links at the page', () => {
+    const page = `${SITE}/writing/a`;
+    expect(absolutizeUrls('<a href="/a">x</a><img src="/b.png"><a href="//cdn.example.com/c">y</a><a href="#d">z</a><a href="https://x.com/#e">w</a>', SITE, page)).toBe(
+      `<a href="${SITE}/a">x</a><img src="${SITE}/b.png"><a href="//cdn.example.com/c">y</a><a href="${page}#d">z</a><a href="https://x.com/#e">w</a>`,
     );
   });
 });
@@ -65,6 +67,7 @@ describe('RSS 2.0', () => {
   it('carries the full content with absolute URLs, and the disclaimer only on finance items', () => {
     expect(rss).toContain(`<a href="${SITE}/writing">a link</a>`);
     expect(rss).toContain(`<img src="${SITE}/images/a.png" alt="A">`);
+    expect(rss).toContain(`<a href="${SITE}/writing/older#expected-shortfall">see below</a>`);
     expect(rss).toContain('<![CDATA[<p>Contains ]]]]><![CDATA[> which must not end the CDATA section</p>');
     expect(rss.split(escapeXml(FINANCE_DISCLAIMER)).length - 1).toBe(1);
     const newerItem = rss.slice(rss.indexOf('<title>Newer</title>'), rss.indexOf('</item>', rss.indexOf('<title>Newer</title>')));
@@ -106,7 +109,21 @@ describe('JSON Feed 1.1', () => {
     expect(second).not.toHaveProperty('external_url');
     expect(second).not.toHaveProperty('date_modified');
     expect(second.content_html).toContain(`<a href="${SITE}/writing">a link</a>`);
+    expect(second.content_html).toContain(`<a href="${SITE}/writing/older#expected-shortfall">see below</a>`);
     expect(second.content_html).not.toContain(FINANCE_DISCLAIMER);
     expect(second.summary).toBe('Summary with "quotes" & ampersands');
+  });
+});
+
+describe('revision dates', () => {
+  // A bare-date update on the publication day must not move the feed's last change before the publication.
+  const sameDay = item({ published: '2026-12-19T09:30:00-05:00', updated: '2026-12-19' });
+
+  it('never dates a same-day bare-date revision before the publication', () => {
+    expect(buildRss(channel, [sameDay])).toContain('<lastBuildDate>Sat, 19 Dec 2026 14:30:00 GMT</lastBuildDate>');
+    expect(buildJsonFeed(channel, [sameDay]).items[0]).toMatchObject({
+      date_published: '2026-12-19T14:30:00Z',
+      date_modified: '2026-12-19T14:30:00Z',
+    });
   });
 });

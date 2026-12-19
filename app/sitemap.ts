@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 import { SITE_PAGES } from './lib/agent/pages';
 import { SITE_URL } from './lib/profile';
-import { toInstant } from './lib/content/schema';
+import { lastRevision, toInstant } from './lib/content/schema';
 
 // lastmod is set only where a real date exists (an article's last revision,
 // else its publication date). Stamping every page with the build time would
@@ -12,7 +12,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     ...SITE_PAGES.map((page) => ({
       url: `${SITE_URL}${page.path === '/' ? '' : page.path}`,
-      ...(page.published ? { lastModified: toInstant(page.updated ?? page.published) } : {}),
+      ...(page.published ? { lastModified: toInstant(lastRevision(page.published, page.updated)) } : {}),
       changeFrequency: page.changeFrequency,
       priority: page.priority,
     })),

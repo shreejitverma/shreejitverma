@@ -5,7 +5,7 @@ import SiteNav from './SiteNav';
 import SiteFooter from './SiteFooter';
 import Comments from './Comments';
 import NewsletterCta from './NewsletterCta';
-import { calendarDay, FINANCE_DISCLAIMER } from '@/app/lib/content/schema';
+import { calendarDay, FINANCE_DISCLAIMER, lastRevision } from '@/app/lib/content/schema';
 import { INTEGRATIONS } from '@/app/lib/integrations';
 import { CONTACT, HEADLINE, SITE_URL } from '@/app/lib/profile';
 import { PERSON_ID, WEBSITE_ID } from '@/app/lib/structured-data';
@@ -70,7 +70,7 @@ function structuredData({ title, description, path, article }: ArticleLayoutProp
     url: article.canonical,
     mainEntityOfPage: { '@type': 'WebPage', '@id': article.canonical },
     datePublished: article.published,
-    dateModified: article.updated ?? article.published,
+    dateModified: lastRevision(article.published, article.updated),
     author,
     publisher: { '@id': PERSON_ID },
     isPartOf: { '@id': WEBSITE_ID },

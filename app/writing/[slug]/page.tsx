@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import ArticleLayout from '@/app/components/ArticleLayout';
-import { PILLAR_LABELS } from '@/app/lib/content/schema';
+import { lastRevision, PILLAR_LABELS } from '@/app/lib/content/schema';
 import { SITE_URL } from '@/app/lib/profile';
 import { articleCardImage, socialMetadata } from '@/app/lib/seo';
 import { MDX_ARTICLES, articleUrl, findMdxArticle } from '@/app/lib/writing';
@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: article.title,
       description: article.summary,
       published: article.published,
-      modified: article.updated,
+      modified: article.updated && lastRevision(article.published, article.updated),
       tags: article.tags,
       section: PILLAR_LABELS[article.pillar],
       canonical: article.canonical,

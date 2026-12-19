@@ -31,7 +31,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // A datetime must carry its offset: without one the instant depends on the
 // build machine's time zone, and feed order could change between machines.
-const DATETIME = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const DATETIME = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 function isRealCalendarDate(year: number, month: number, day: number): boolean {
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -54,6 +54,21 @@ export function toInstant(value: string): Date {
 // author's local day, which is what a reader expects to see).
 export function calendarDay(value: string): string {
   return value.slice(0, 10);
+}
+
+// Whether `later` does not precede `earlier`. A bare date names a whole day,
+// so against it only the calendar day counts: a revision dated 2026-12-19 is
+// not earlier than a piece published at 09:30 that same day.
+export function isNotBefore(later: string, earlier: string): boolean {
+  if (DATE.test(later) || DATE.test(earlier)) return calendarDay(later) >= calendarDay(earlier);
+  return toInstant(later) >= toInstant(earlier);
+}
+
+// The last revision as one point in time for machine-readable dates (sitemap
+// lastmod, feed dates, JSON-LD dateModified): `updated` unless, as a bare date
+// on the publication day, its midnight would precede the publication itself.
+export function lastRevision(published: string, updated?: string): string {
+  return updated && toInstant(updated) >= toInstant(published) ? updated : published;
 }
 
 const publishDate = z
@@ -94,7 +109,7 @@ export const frontmatterSchema = z
     if (data.cover_alt && !data.cover) {
       ctx.addIssue({ code: 'custom', path: ['cover'], message: 'cover_alt is set but cover is missing' });
     }
-    if (data.updated && toInstant(data.updated) < toInstant(data.published)) {
+    if (data.updated && !isNotBefore(data.updated, data.published)) {
       ctx.addIssue({ code: 'custom', path: ['updated'], message: 'updated must not be earlier than published' });
     }
     const seen = new Set<string>();

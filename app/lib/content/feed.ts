@@ -2,7 +2,7 @@
 // functions of their input, so the routes stay thin and the unit tests check
 // the exact output: escaping, absolute URLs, ordering, and the disclaimer.
 
-import { FINANCE_DISCLAIMER, toInstant } from './schema';
+import { FINANCE_DISCLAIMER, lastRevision, toInstant } from './schema';
 
 export interface FeedItem {
   url: string; // absolute URL of the page on this site; also the item's id
@@ -32,15 +32,16 @@ export const escapeXml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 // Feed readers resolve relative URLs inconsistently (many ignore xml:base),
-// so every href and src in the content points at the site explicitly.
-export function absolutizeUrls(html: string, siteUrl: string): string {
-  return html.replace(/\b(href|src)="\/(?!\/)/g, `$1="${siteUrl}/`);
+// so every href and src in the content points at the site explicitly, and an
+// in-page fragment link points at the article's own page.
+export function absolutizeUrls(html: string, siteUrl: string, pageUrl: string): string {
+  return html.replace(/\b(href|src)="\/(?!\/)/g, `$1="${siteUrl}/`).replace(/\bhref="#/g, `href="${pageUrl}#`);
 }
 
 export const disclaimerHtml = () => `<hr><p><em>${escapeXml(FINANCE_DISCLAIMER)}</em></p>`;
 
 export function itemHtml(item: FeedItem, siteUrl: string): string {
-  return absolutizeUrls(item.contentHtml, siteUrl) + (item.finance ? disclaimerHtml() : '');
+  return absolutizeUrls(item.contentHtml, siteUrl, item.url) + (item.finance ? disclaimerHtml() : '');
 }
 
 // A CDATA section cannot contain "]]>"; split it across two sections.
@@ -56,7 +57,7 @@ const newestFirst = (items: FeedItem[]) =>
 // build time would claim a change on every deploy.
 function lastChange(items: FeedItem[]): string | undefined {
   return items
-    .map((item) => item.updated ?? item.published)
+    .map((item) => lastRevision(item.published, item.updated))
     .sort((a, b) => toInstant(b).getTime() - toInstant(a).getTime())[0];
 }
 
@@ -108,7 +109,7 @@ export function buildJsonFeed(channel: FeedChannel, items: FeedItem[]) {
       summary: item.summary,
       content_html: itemHtml(item, channel.siteUrl),
       date_published: rfc3339(item.published),
-      ...(item.updated ? { date_modified: rfc3339(item.updated) } : {}),
+      ...(item.updated ? { date_modified: rfc3339(lastRevision(item.published, item.updated)) } : {}),
       tags: item.tags,
       ...(item.image ? { image: item.image } : {}),
       authors: [author],
