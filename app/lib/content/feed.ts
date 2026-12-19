@@ -33,9 +33,15 @@ export const escapeXml = (text: string) =>
 
 // Feed readers resolve relative URLs inconsistently (many ignore xml:base),
 // so every href and src in the content points at the site explicitly, and an
-// in-page fragment link points at the article's own page.
+// in-page fragment link points at the article's own page. Only attributes of
+// real tags change: text escapes "<", so a code sample such as
+// &#x3C;a href="/about"> never matches TAG and is published as written.
+const TAG = /<[a-zA-Z](?:[^>"]|"[^"]*")*>/g;
+
 export function absolutizeUrls(html: string, siteUrl: string, pageUrl: string): string {
-  return html.replace(/\b(href|src)="\/(?!\/)/g, `$1="${siteUrl}/`).replace(/\bhref="#/g, `href="${pageUrl}#`);
+  return html.replace(TAG, (tag) =>
+    tag.replace(/(\s)(href|src)="\/(?!\/)/g, `$1$2="${siteUrl}/`).replace(/(\s)href="#/g, `$1href="${pageUrl}#`),
+  );
 }
 
 export const disclaimerHtml = () => `<hr><p><em>${escapeXml(FINANCE_DISCLAIMER)}</em></p>`;

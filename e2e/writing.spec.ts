@@ -73,17 +73,22 @@ test.describe('MDX article', () => {
       headline: 'Content Pipeline Fixture: Every Markdown Feature the Site Renders',
       url,
       datePublished: FIXTURE_ARTICLE.published,
-      dateModified: FIXTURE_ARTICLE.updated,
       author: { name: 'Shreejit Verma' },
       articleSection: 'Finance',
       keywords: 'Test Fixture, Content Pipeline, Markdown',
     });
     expect(article.image[0]).toBe(`${url}/opengraph-image`);
+    // A bare-date revision names the author's day (December 3) and must date after the publication.
+    const expectRevision = (value: string | null) => {
+      expect(value?.slice(0, 10)).toBe(FIXTURE_ARTICLE.updated);
+      expect(instant(value ?? '').getTime()).toBeGreaterThan(instant(FIXTURE_ARTICLE.published).getTime());
+    };
+    expectRevision(article.dateModified);
 
     const meta = (selector: string) => page.locator(`head meta[${selector}]`).first().getAttribute('content');
     expect(await meta('property="og:type"')).toBe('article');
     expect(await meta('property="article:published_time"')).toBe(FIXTURE_ARTICLE.published);
-    expect(await meta('property="article:modified_time"')).toBe(FIXTURE_ARTICLE.updated);
+    expectRevision(await meta('property="article:modified_time"'));
     expect(await meta('name="twitter:card"')).toBe('summary_large_image');
     const ogImage = (await meta('property="og:image"')) ?? '';
     expect(ogImage).toContain(`${FIXTURE_ARTICLE.path}/opengraph-image`);

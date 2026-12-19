@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { absolutizeUrls, buildJsonFeed, buildRss, escapeXml, type FeedChannel, type FeedItem } from '@/app/lib/content/feed';
+import { renderMarkdown } from '@/app/lib/content/markdown';
 import { FINANCE_DISCLAIMER } from '@/app/lib/content/schema';
 
 const SITE = 'https://www.example.com';
@@ -41,6 +42,34 @@ describe('absolutizeUrls', () => {
     expect(absolutizeUrls('<a href="/a">x</a><img src="/b.png"><a href="//cdn.example.com/c">y</a><a href="#d">z</a><a href="https://x.com/#e">w</a>', SITE, page)).toBe(
       `<a href="${SITE}/a">x</a><img src="${SITE}/b.png"><a href="//cdn.example.com/c">y</a><a href="${page}#d">z</a><a href="https://x.com/#e">w</a>`,
     );
+  });
+});
+
+describe('code samples in feed content', () => {
+  const body = [
+    'Link [home](/about) and [below](#setup), with `<img src="/a.png">` inline.',
+    '',
+    '```html',
+    '<a href="/about">About</a> <a href="#setup">Setup</a>',
+    '```',
+    '',
+    '![A > B chart](https://cdn.example.com/c.png)',
+  ].join('\n');
+  const { html, issues } = renderMarkdown(body, { localImageSize: () => null });
+  const sample = item({ url: `${SITE}/writing/older`, contentHtml: html });
+
+  it('keeps HTML shown as code verbatim in both feeds while real links become absolute', () => {
+    expect(issues).toEqual([]);
+    const page = `${SITE}/writing/older`;
+    const rss = buildRss(channel, [sample]);
+    const json = buildJsonFeed(channel, [sample]).items[0].content_html;
+    for (const content of [rss, json]) {
+      expect(content).toContain(`<a href="${SITE}/about">home</a>`);
+      expect(content).toContain(`<a href="${page}#setup">below</a>`);
+      expect(content).toContain('<code>&#x3C;img src="/a.png"></code>');
+      expect(content).toContain('&#x3C;a href="/about">About&#x3C;/a> &#x3C;a href="#setup">Setup&#x3C;/a>');
+      expect(content).not.toContain(`href="${SITE}/about">About`);
+    }
   });
 });
 

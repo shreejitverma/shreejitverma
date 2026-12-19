@@ -29,7 +29,7 @@ The body starts here. Sections start at `##`.
 | `slug` | yes | Kebab-case (`a-z`, `0-9`, single hyphens) and equal to the file name. |
 | `summary` | yes | Text, at most 280 characters; the page description, feed summary, and card subtitle. |
 | `published` | yes | `YYYY-MM-DD` (midnight UTC) or an ISO 8601 datetime with an offset, such as `2026-12-19T09:30:00-05:00`. |
-| `updated` | no | Same format, not earlier than `published` (a bare date only needs to be on or after the publication day); becomes `dateModified`, `article:modified_time`, the feed's `date_modified`, and the sitemap `lastmod`. |
+| `updated` | no | Same format, not earlier than `published` (a bare date only needs to be on or after the publication day); becomes `dateModified`, `article:modified_time`, the feed's `date_modified`, and the sitemap `lastmod`, and is shown on the page when its day differs from the publication day. With a datetime `published`, a bare date on the publication day keeps the publication time, and a bare date on a later day means local midnight in the publication's offset. |
 | `pillar` | yes | One of `open_source`, `cryozen`, `finance`, `ai_engineering`, `journey`, `learning`. |
 | `tags` | yes | A list (it may be empty) of distinct strings. |
 | `finance` | yes | `true` or `false`. `true` appends "Not investment advice. Views are my own and not those of my employer." to the page and both feeds. |
