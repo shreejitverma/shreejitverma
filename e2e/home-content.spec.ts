@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import dataset from '../public/books_data_validated.json';
+import { ARTICLES, instant } from './helpers';
 
 test.describe('Home page content', () => {
   test.beforeEach(async ({ page }) => {
@@ -83,8 +84,12 @@ test.describe('Home page content', () => {
     await expect(philosophy).not.toContainText('%');
   });
 
-  test('home links to the latest writing', async ({ page }) => {
-    await expect(page.locator('#writing a[href="/writing/frtb-for-engineers"]').first()).toBeAttached();
+  test('home links to the three newest articles and the full list', async ({ page }) => {
+    const newest = [...ARTICLES].sort((a, b) => instant(b.published).getTime() - instant(a.published).getTime());
+    const titles = page.locator('#writing article h3 a');
+    await expect(titles).toHaveCount(Math.min(3, newest.length));
+    expect(await titles.evaluateAll((links) => links.map((a) => a.getAttribute('href')))).toEqual(newest.slice(0, 3).map((a) => a.path));
+    if (newest.length > 3) await expect(page.locator('#writing a[href="/writing"]')).toBeAttached();
   });
 
   test('education lists all five schools with Stevens GPA', async ({ page }) => {

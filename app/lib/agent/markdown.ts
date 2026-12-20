@@ -92,6 +92,7 @@ function frontmatter(page: SitePage): string {
     ['description', page.summary],
     ['url', `${SITE_URL}${page.path === '/' ? '' : page.path}`],
     ['published', page.published],
+    ['updated', page.updated],
     ['author', 'Shreejit Verma'],
   ];
   const lines = fields.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);

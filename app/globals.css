@@ -171,4 +171,31 @@ body {
     color: var(--foreground);
     font-weight: 600;
   }
+  /* Markdown articles (content/writing/*.mdx): tables scroll inside their own
+     focusable region on narrow screens instead of widening the page, and
+     images keep their intrinsic aspect ratio (width/height are set at build). */
+  .prose-article .table-scroll {
+    overflow-x: auto;
+    border-radius: 0.25rem;
+  }
+  .prose-article .table-scroll:focus-visible,
+  .prose-article pre:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .prose-article img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+  }
+  .prose-article h4 {
+    color: var(--foreground);
+    font-weight: 600;
+    margin-top: 1.5rem;
+  }
+  .prose-article hr {
+    border-color: var(--border);
+    margin: 2.5rem 0;
+  }
 }

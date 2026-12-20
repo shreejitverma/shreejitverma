@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { clsx } from 'clsx';
-import { SITE_URL } from '@/app/lib/profile';
+import { CONTACT, SITE_URL } from '@/app/lib/profile';
 import { SITE_NAME, TWITTER_HANDLE } from '@/app/lib/seo';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
@@ -67,6 +67,13 @@ import { AGENT_PATHS } from '@/app/lib/agent/constants';
 import { SITE_PAGES } from '@/app/lib/agent/pages';
 import { webMcpScript } from '@/app/lib/agent/webmcp';
 import { siteGraph } from '@/app/lib/structured-data';
+import { JSON_FEED_PATH, RSS_PATH } from '@/app/lib/content/feed';
+import { INTEGRATIONS } from '@/app/lib/integrations';
+
+// IndieWeb identity: rel="me" to the profiles the site already lists, so
+// IndieAuth and Mastodon-style verification can confirm the site and the
+// profiles belong to the same person (each profile links back to the site).
+const REL_ME_PROFILES = [CONTACT.github, CONTACT.linkedin, CONTACT.scholar, CONTACT.x];
 
 const WEBMCP_SCRIPT = webMcpScript(SITE_PAGES.map(({ path, title, summary }) => ({ path, title, summary })));
 
@@ -87,7 +94,12 @@ export default function RootLayout({
         <link rel='ai-catalog' href={AGENT_PATHS.aiCatalog} type='application/ai-catalog+json' />
         <link rel='api-catalog' href={AGENT_PATHS.apiCatalog} type='application/linkset+json' />
         <link rel='help' href={AGENT_PATHS.llms} type='text/plain' title='llms.txt' />
-        <link rel='alternate' href='/feed.xml' type='application/atom+xml' title='Shreejit Verma - Writing' />
+        {/* Feed autodiscovery. Set here rather than through metadata.alternates,
+            which each page replaces wholesale with its own canonical. */}
+        <link rel='alternate' href={RSS_PATH} type='application/rss+xml' title='Shreejit Verma - Writing (RSS)' />
+        <link rel='alternate' href={JSON_FEED_PATH} type='application/feed+json' title='Shreejit Verma - Writing (JSON Feed)' />
+        {REL_ME_PROFILES.map((href) => <link key={href} rel='me' href={href} />)}
+        {INTEGRATIONS.webmentionEndpoint && <link rel='webmention' href={INTEGRATIONS.webmentionEndpoint} />}
         {/* Search for Agents (app/lib/agent/agent-search.ts). */}
         {AGENT_SEARCH_FIELDS.map(([name, value]) => <meta key={name} name={`agent:${name}`} content={value} />)}
         <script id='webmcp-tools' dangerouslySetInnerHTML={{ __html: WEBMCP_SCRIPT }} />

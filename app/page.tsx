@@ -46,11 +46,15 @@ import {
   type Project,
 } from './lib/profile';
 import { ARTICLES, articleUrl } from './lib/writing';
+import { calendarDay } from './lib/content/schema';
 import { markdownAlternates } from './lib/seo';
 import { profilePageGraph } from './lib/structured-data';
 import { GITHUB_LOGIN, METRIC_CARDS, formatCount, getGitHubStats, statTiles, type GitHubStats } from './lib/github';
 import { FEATURED_BOOKS, getLibraryStats } from './lib/reading';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, getAllRepoStats } from './lib/open-source';
+
+// The newest articles on the home page; /writing lists them all.
+const HOME_ARTICLES = 3;
 
 export const metadata: Metadata = {
   alternates: markdownAlternates('/'),
@@ -420,10 +424,10 @@ export default async function Home() {
         {/* Writing */}
         <Section id='writing' title='Writing' icon={<PenLine className='w-6 h-6' />}>
           <div className='grid gap-6'>
-            {ARTICLES.map((article) => (
+            {ARTICLES.slice(0, HOME_ARTICLES).map((article) => (
               <article key={article.slug} className={`${card} p-6 md:p-8 hover:border-primary/40 transition-colors`}>
                 <p className='text-xs font-mono text-muted-foreground mb-2'>
-                  <time dateTime={article.published}>{new Date(`${article.published}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</time>
+                  <time dateTime={article.published}>{new Date(`${calendarDay(article.published)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</time>
                   {' · '}{article.readingMinutes} min read
                 </p>
                 <h3 className='text-xl font-bold text-foreground mb-3'>
@@ -436,6 +440,11 @@ export default async function Home() {
               </article>
             ))}
           </div>
+          {ARTICLES.length > HOME_ARTICLES && (
+            <Link href='/writing' className='mt-6 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline underline-offset-4'>
+              All {ARTICLES.length} articles <ArrowRight className='w-4 h-4' />
+            </Link>
+          )}
         </Section>
 
         {/* Awards */}

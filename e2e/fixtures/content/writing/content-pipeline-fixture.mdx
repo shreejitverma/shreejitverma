@@ -1,0 +1,62 @@
+---
+title: "Content Pipeline Fixture: Every Markdown Feature the Site Renders"
+slug: content-pipeline-fixture
+summary: "A test fixture for the MDX content pipeline. It exercises headings, lists, code, tables, images, links, and the finance disclaimer, and is compiled only into end-to-end test builds, never into production."
+published: 2026-12-01T09:30:00-05:00
+updated: 2026-12-03
+pillar: finance
+tags:
+  - Test Fixture
+  - Content Pipeline
+  - Markdown
+finance: true
+cover: /images/user-profile.png
+cover_alt: "Portrait photo of the site's author, used as a placeholder cover in this test fixture"
+draft: false
+---
+
+This article is a fixture for the end-to-end suite.
+It lives in `e2e/fixtures/content/writing/` and is compiled only when `SITE_CONTENT_FIXTURES=1`, so it never reaches production.
+
+## Inline formatting
+
+Paragraphs support **strong text**, *emphasis*, `inline code`, [an internal link](/writing), and [an external link](https://commonmark.org/).
+
+## Lists
+
+1. Validate the frontmatter.
+2. Render the body to HTML at build time.
+3. Prerender the page, the share card, and both feeds.
+
+- Unordered items work too.
+- Including a second item.
+
+## Code
+
+```cpp
+// Code blocks keep their formatting and scroll horizontally when they are wider than the column.
+constexpr int kMaxOrderQuantity = 10'000;
+```
+
+HTML shown as code stays literal in the page and in both feeds:
+
+```html
+<a href="/writing">All writing</a> <img src="/images/profile-square.jpg" alt="Portrait">
+```
+
+> A blockquote renders with the accent rule on its left.
+
+## Tables
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `title` | text | yes | At most 200 characters |
+| `summary` | text | yes | At most 280 characters |
+| `published` | date or datetime | yes | A datetime needs an offset |
+| `cover_alt` | text | with `cover` | Describes the image for screen readers |
+
+### Images
+
+![Square portrait photo of the site's author](/images/profile-square.jpg)
+
+The disclaimer below appears because this fixture sets `finance: true`.

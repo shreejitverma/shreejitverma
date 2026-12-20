@@ -9,6 +9,7 @@ export const CONTACT = {
   github: 'https://github.com/shreejitverma',
   linkedin: 'https://www.linkedin.com/in/shreejitverma/',
   scholar: 'https://scholar.google.com/citations?hl=en&user=qMzU8iAAAAAJ',
+  x: 'https://x.com/shreejitverma',
   calendly: 'https://calendly.com/shreejitverma',
   resumePdf: '/Shreejit_Verma_Resume.pdf',
 } as const;

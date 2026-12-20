@@ -41,7 +41,7 @@ ${KNOWLEDGE_BASES.map((kb) => `- [${kb.name}](${repoUrl(kb)}) (MIT, since ${kb.s
 - [Agent Skills](${url(AGENT_PATHS.agentSkills)}): how an agent should use these endpoints
 - [AI Catalog](${url(AGENT_PATHS.aiCatalog)}) and [API Catalog](${url(AGENT_PATHS.apiCatalog)}): discovery manifests
 - [Full content](${url(AGENT_PATHS.llmsFull)}): every page in one Markdown file
-- [Atom feed](${url('/feed.xml')}): new articles as they are published
+- [RSS feed](${url('/feed.xml')}) and [JSON Feed](${url('/feed.json')}): new articles, in full, as they are published
 - [auth.md](${url('/auth.md')}): how a recruiter's agent gets approved to send Shreejit an opportunity (OAuth 2.1 and agentic registration)
 
 ## Profiles

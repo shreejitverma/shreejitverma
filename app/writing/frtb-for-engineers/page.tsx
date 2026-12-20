@@ -1,16 +1,18 @@
 import type { Metadata } from 'next';
 import ArticleLayout from '@/app/components/ArticleLayout';
-import { socialMetadata } from '@/app/lib/seo';
-import { ARTICLES, articleUrl } from '@/app/lib/writing';
+import { SITE_URL } from '@/app/lib/profile';
+import { articleCardImage, socialMetadata } from '@/app/lib/seo';
+import { articleUrl, handWrittenArticle } from '@/app/lib/writing';
 
-const article = ARTICLES.find((a) => a.slug === 'frtb-for-engineers')!;
+const article = handWrittenArticle('frtb-for-engineers');
 const path = articleUrl(article.slug);
+const card = articleCardImage(path, article.title);
 
 export const metadata: Metadata = {
   title: article.title,
   description: article.description,
   keywords: article.tags,
-  ...socialMetadata({ path, title: article.title, description: article.description, published: article.published }),
+  ...socialMetadata({ path, title: article.title, description: article.description, published: article.published, tags: article.tags, image: card }),
 };
 
 export default function FrtbForEngineers() {
@@ -20,9 +22,16 @@ export default function FrtbForEngineers() {
       title={article.title}
       description={article.description}
       path={path}
-      published={article.published}
       readingMinutes={article.readingMinutes}
       back={{ href: '/writing', label: 'All writing' }}
+      article={{
+        published: article.published,
+        canonical: article.canonical,
+        schemaType: 'TechArticle',
+        tags: article.tags,
+        finance: article.finance,
+        image: `${SITE_URL}${card.url}`,
+      }}
     >
       <p>
         The Fundamental Review of the Trading Book (FRTB) is the Basel Committee&apos;s rewrite of how banks capitalize

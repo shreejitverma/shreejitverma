@@ -14,10 +14,11 @@ export const OG_IMAGE = {
 };
 
 // Canonical URL plus the page's Markdown twin, advertised to agents with
-// <link rel="alternate" type="text/markdown">.
-export function markdownAlternates(path: string): NonNullable<Metadata['alternates']> {
+// <link rel="alternate" type="text/markdown">. `canonical` overrides the
+// default (this site's URL for the path) for a piece first published elsewhere.
+export function markdownAlternates(path: string, canonical?: string): NonNullable<Metadata['alternates']> {
   return {
-    canonical: `${SITE_URL}${path === '/' ? '' : path}`,
+    canonical: canonical ?? `${SITE_URL}${path === '/' ? '' : path}`,
     types: { 'text/markdown': `${SITE_URL}${markdownPath(path)}` },
   };
 }
@@ -27,7 +28,12 @@ interface SocialMetadataInput {
   title: string;
   description: string;
   type?: 'website' | 'article' | 'profile';
-  published?: string; // ISO date; article pages only
+  published?: string; // ISO date or datetime; article pages only
+  modified?: string; // same format; article pages only
+  tags?: string[]; // article:tag; article pages only
+  section?: string; // article:section; article pages only
+  canonical?: string; // absolute; defaults to this site's URL for the path
+  noindex?: boolean; // drafts in development builds
   // A route's own generated card (an opengraph-image.tsx beside the page);
   // defaults to the site card.
   image?: { url: string; width: number; height: number; alt: string };
@@ -37,14 +43,30 @@ interface SocialMetadataInput {
 // of merging them, so every route restates both or its link preview falls back
 // to the home page card. Restating openGraph also drops the inherited card
 // image, so it is listed again here.
-export function socialMetadata({ path, title, description, type = 'website', published, image = OG_IMAGE }: SocialMetadataInput): Metadata {
-  const url = `${SITE_URL}${path}`;
+export function socialMetadata({
+  path, title, description, type = 'website', published, modified, tags, section, canonical, noindex, image = OG_IMAGE,
+}: SocialMetadataInput): Metadata {
+  const url = canonical ?? `${SITE_URL}${path}`;
   const openGraph = { url, title, description, siteName: SITE_NAME, locale: 'en_US', images: [image] };
   return {
-    alternates: markdownAlternates(path),
+    alternates: markdownAlternates(path, canonical),
     openGraph: published
-      ? { ...openGraph, type: 'article', publishedTime: published, authors: [HEADLINE.name] }
+      ? {
+          ...openGraph,
+          type: 'article',
+          publishedTime: published,
+          ...(modified ? { modifiedTime: modified } : {}),
+          authors: [HEADLINE.name],
+          ...(tags?.length ? { tags } : {}),
+          ...(section ? { section } : {}),
+        }
       : { ...openGraph, type },
     twitter: { card: 'summary_large_image', title, description, creator: TWITTER_HANDLE, images: [image] },
+    ...(noindex ? { robots: { index: false, follow: false } } : {}),
   };
+}
+
+// The generated share card beside an article (app/writing/**/opengraph-image.tsx).
+export function articleCardImage(path: string, title: string) {
+  return { url: `${path}/opengraph-image`, width: OG_IMAGE.width, height: OG_IMAGE.height, alt: title };
 }

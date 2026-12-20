@@ -1,5 +1,15 @@
 import type { NextConfig } from "next";
 import { markdownPath, SITE_PAGES } from "./app/lib/agent/pages";
+import { INTEGRATION_KEYS, readIntegrations, type IntegrationKey } from "./app/lib/integrations";
+
+// Optional integrations (giscus, newsletter, webmention). Validated here so a
+// half-configured one fails the build with a clear message, then inlined into
+// the bundle so pages rendered at request time on the Worker see the same
+// values as prerendered ones. See app/lib/integrations.ts.
+const INTEGRATION_ENV = Object.fromEntries(
+  INTEGRATION_KEYS.map((key) => [key, process.env[key]?.trim() ?? '']),
+) as Record<IntegrationKey, string>;
+readIntegrations(INTEGRATION_ENV);
 
 // Markdown for agents (see app/md/[[...path]]/route.ts). Only listed pages
 // are rewritten, so static files, API routes, and unknown paths are never
@@ -42,6 +52,7 @@ const LEGACY_REDIRECTS: [source: string, destination: string][] = [
 ];
 
 const nextConfig: NextConfig = {
+  env: INTEGRATION_ENV,
   async redirects() {
     return [
       // One canonical host: the apex domain answers with a permanent redirect

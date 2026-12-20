@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import ArticleLayout from '@/app/components/ArticleLayout';
-import { socialMetadata } from '@/app/lib/seo';
-import { ARTICLES, articleUrl } from '@/app/lib/writing';
+import { SITE_URL } from '@/app/lib/profile';
+import { articleCardImage, socialMetadata } from '@/app/lib/seo';
+import { articleUrl, handWrittenArticle } from '@/app/lib/writing';
 
-const article = ARTICLES.find((a) => a.slug === 'fpga-pre-trade-risk-gate')!;
+const article = handWrittenArticle('fpga-pre-trade-risk-gate');
 const path = articleUrl(article.slug);
+const card = articleCardImage(path, article.title);
 const REPO = 'https://github.com/shreejitverma/trishul-ultra-hft-project';
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
@@ -13,7 +15,7 @@ export const metadata: Metadata = {
   title: article.title,
   description: article.description,
   keywords: article.tags,
-  ...socialMetadata({ path, title: article.title, description: article.description, published: article.published }),
+  ...socialMetadata({ path, title: article.title, description: article.description, published: article.published, tags: article.tags, image: card }),
 };
 
 export default function FpgaPreTradeRiskGate() {
@@ -23,9 +25,16 @@ export default function FpgaPreTradeRiskGate() {
       title={article.title}
       description={article.description}
       path={path}
-      published={article.published}
       readingMinutes={article.readingMinutes}
       back={{ href: '/writing', label: 'All writing' }}
+      article={{
+        published: article.published,
+        canonical: article.canonical,
+        schemaType: 'TechArticle',
+        tags: article.tags,
+        finance: article.finance,
+        image: `${SITE_URL}${card.url}`,
+      }}
     >
       <p>
         In <Link href='/work/trishul'>Trishul</Link>, my market-making thesis system, the pre-trade risk check is not a
