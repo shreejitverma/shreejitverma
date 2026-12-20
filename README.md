@@ -217,6 +217,9 @@ The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/c
 
 Zone configuration that lives outside the repo: the Single Redirect rule "Apex to www (all paths, before Workers and assets)" matches `http.host eq "shreejitverma.com"` and answers 308 to `concat("https://www.shreejitverma.com", http.request.uri.path)`, keeping the query string.
 It runs before the Worker routes and static assets, so it also redirects files from `public/` and `/_next/static/`.
+The custom security rule "Block vulnerability scanner probes (PHP, WordPress, dotfiles)" (added 2026-12-20) blocks `(ends_with(lower(http.request.uri.path), ".php") or starts_with(lower(http.request.uri.path), "/wp-") or starts_with(http.request.uri.path, "/.env") or starts_with(http.request.uri.path, "/.git/"))` with a 403 before the Worker runs.
+The site serves none of those paths, and before the rule each probe cost a full Next.js 404 render; on 2026-12-19 404s were 30% of Worker invocations, mostly from these scanners.
+`/.well-known/security.txt` (RFC 9116, `app/lib/security-txt.ts`) points vulnerability reports at GitHub private vulnerability reporting, which must stay enabled on this repository; its `Expires` is set 180 days after each build.
 
 `.github/workflows/deploy.yml` deploys every push to `main` (secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`), smoke-tests production, then runs IndexNow.
 After changing `wrangler.jsonc`, run `npm run cf:typegen` to regenerate `cloudflare-env.d.ts`.
