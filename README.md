@@ -213,6 +213,7 @@ The site runs on Cloudflare Workers through the OpenNext adapter (`@opennextjs/c
 | `AUTH_STORE` Durable Object (`worker/auth-store.ts`) | The authorization server's state, with atomic single-use and counter operations |
 | `WORKER_SELF_REFERENCE` | Lets the Markdown converter fetch this Worker's own HTML without leaving it |
 | `IMAGES` | `next/image` optimization through Cloudflare Images |
+| `observability` + `limits` | Workers Logs and traces for every request, and Issues for grouped exceptions and 5xx responses (dashboard: the Worker's Observability and Issues tabs); CPU is capped at 5 s per request, so a request that exceeds it fails with error 1102 and appears in Issues. Workers Cache and Smart Placement stay off for the reasons commented in `wrangler.jsonc`. |
 
 Zone configuration that lives outside the repo: the Single Redirect rule "Apex to www (all paths, before Workers and assets)" matches `http.host eq "shreejitverma.com"` and answers 308 to `concat("https://www.shreejitverma.com", http.request.uri.path)`, keeping the query string.
 It runs before the Worker routes and static assets, so it also redirects files from `public/` and `/_next/static/`.

@@ -53,5 +53,26 @@
   ],
   // next/image optimization through Cloudflare Images.
   "images": { "binding": "IMAGES" },
-  "observability": { "enabled": true }
+  // Workers Logs for every request, plus traces and Issues (grouped
+  // exceptions, 5xx, and console.error with source-mapped stacks; Wrangler
+  // uploads source maps by default). Traffic is a few thousand requests a
+  // day, far inside the plan's included observability ingestion, so traces
+  // sample every request rather than the 5% suggested for busy Workers.
+  "observability": {
+    "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "issues": { "enabled": true }
+  },
+  // Caps CPU per request at 5 s (the Workers Paid default is 30 s) so a
+  // pathological render or a flood of expensive requests cannot run up the
+  // bill; measured CPU P99 is under 300 ms, so this leaves more than 15x
+  // headroom. An exceeded cap shows up in Issues as error 1102.
+  "limits": { "cpu_ms": 5000 }
+  // Deliberately not set:
+  // - Workers Cache ("cache"): its key is the path, not the Accept header, so
+  //   it would serve the Markdown twin (next.config.ts) to browsers or the
+  //   HTML to agents; OpenNext already caches ISR pages (open-next.config.ts).
+  // - Smart Placement: pages and the regional ISR cache are served at the
+  //   location nearest the reader; moving execution toward R2 would add a
+  //   network hop to every cache hit.
 }
