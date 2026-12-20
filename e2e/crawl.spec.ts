@@ -139,3 +139,19 @@ test.describe('Feeds', () => {
     await expect(page.locator('head link[rel="alternate"][type="application/feed+json"]')).toHaveAttribute('href', '/feed.json');
   });
 });
+
+test.describe('security.txt', () => {
+  // RFC 9116: served as text/plain at /.well-known/security.txt, with a
+  // Contact and an Expires that has not passed.
+  test('/.well-known/security.txt names a contact and has not expired', async ({ request }) => {
+    const response = await request.get('/.well-known/security.txt');
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('text/plain');
+    const body = await response.text();
+    expect(body).toMatch(/^Contact: https:\/\/\S+$/m);
+    expect(body).toContain(`Canonical: ${SITE}/.well-known/security.txt`);
+    const expires = body.match(/^Expires: (\S+)$/m)?.[1];
+    expect(expires).toBeDefined();
+    expect(Date.parse(expires!)).toBeGreaterThan(Date.now());
+  });
+});
