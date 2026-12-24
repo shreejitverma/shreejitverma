@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 
 test.describe('Resume page', () => {
@@ -53,6 +55,23 @@ test.describe('Resume page', () => {
     await expect(main).toContainText('$500M');
     await expect(main).toContainText('$8.5 Billion');
     await expect(main).toContainText(/sub-10us/i);
-    await expect(main).toContainText('155.76%');
+  });
+
+  // Every text surface that carries the project. The PDF is not covered: it is a
+  // Word export whose source is outside this repository.
+  test('statistical arbitrage entry states the correction, not the withdrawn figures', async ({ request }) => {
+    const surfaces: Record<string, string> = { 'README.md': readFileSync(join(__dirname, '../README.md'), 'utf8') };
+    for (const path of ['/', '/resume', '/index.md', '/resume.md', '/resume.json', '/llms-full.txt']) {
+      const response = await request.get(path);
+      expect(response.ok(), `${path} is not served`).toBe(true);
+      surfaces[path] = await response.text();
+    }
+    for (const [surface, text] of Object.entries(surfaces)) {
+      // Booleans, so a failure names the surface instead of printing the whole page.
+      const states = (pattern: RegExp) => pattern.test(text);
+      expect.soft(states(/Found and corrected [^.]*my own 120-day crypto momentum backtest/), `${surface}: correction missing`).toBe(true);
+      expect.soft(states(/does not beat Bitcoin buy-and-hold on annualized return or Sharpe/), `${surface}: comparison missing`).toBe(true);
+      expect.soft(states(/155\.76|\b1\.94\b|outperform\w* (the )?Bitcoin/i), `${surface}: withdrawn figure present`).toBe(false);
+    }
   });
 });

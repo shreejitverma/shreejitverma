@@ -236,7 +236,7 @@ export const PROJECTS: Project[] = [
     context: 'Quant Researcher, WallStreetQuants',
     dates: 'Jun 2025 - Aug 2025',
     detail:
-      '120-day volume-momentum crypto portfolio strategy: 155.76% annualized return and 1.94 Sharpe Ratio post transaction costs, outperforming the Bitcoin buy-and-hold benchmark.',
+      'Found and corrected look-ahead, alpha formula, and cost errors in my own 120-day crypto momentum backtest; it does not beat Bitcoin buy-and-hold on annualized return or Sharpe Ratio (documented in the repository).',
     tags: ['Python', 'Backtesting', 'Alpha Research'],
     repo: 'https://github.com/shreejitverma/Statistical-Arbitrage-Reversal-and-Momentum-Strategies',
   },

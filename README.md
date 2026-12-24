@@ -125,7 +125,7 @@ Leading technical delivery of **Basel IV market risk capital models** across the
 
 ### **[Statistical Arbitrage Reversal and Momentum Strategies (Quant Researcher, WallStreetQuants)](https://github.com/shreejitverma/Statistical-Arbitrage-Reversal-and-Momentum-Strategies)**
 *Jun 2025 - Aug 2025*
-- Designed and backtested a 120-day volume-momentum-based crypto portfolio strategy, yielding a **155.76% annualized return** and **1.94 Sharpe Ratio** (post transaction costs), significantly outperforming the Bitcoin buy-and-hold benchmark.
+- Found and corrected look-ahead from back-filled returns, a wrong alpha formula, and unaccounted costs in my own 120-day crypto momentum backtest; it does not beat Bitcoin buy-and-hold on annualized return or Sharpe Ratio (documented in the repository).
 
 ### **[Dynamic Portfolio Optimization (Master's Thesis, WorldQuant University)](https://github.com/shreejitverma/Dynamic-Portfolio-Optimization)**
 *Mar 2024 - Jun 2024*
