@@ -1,0 +1,314 @@
+// Accuracy tests. Expected values come from outside this codebase: SciPy and
+// statsmodels, IRS tables, published paper examples, or an identity that must
+// hold. Nothing here was copied from the simulations' own output.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import reference from './simulations-reference.json';
+import { MODULES } from '@/app/lib/simulations/registry';
+import { parseSeries } from '@/app/lib/simulations/data';
+import { defaultsOf, resolveValues } from '@/app/lib/simulations/fields';
+import * as stats from '@/app/lib/simulations/math/stats';
+import { addMonths, amortize, irr, irrAll, payment } from '@/app/lib/simulations/math/finance';
+import { bsm, greeks, impliedVol } from '@/app/lib/simulations/math/options';
+import { ols } from '@/app/lib/simulations/math/linalg';
+import { ordinaryTax } from '@/app/lib/simulations/us-tax';
+import type { AnyDefinition, BridgeChart, Result } from '@/app/lib/simulations/types';
+
+const definitions = new Map<string, AnyDefinition>();
+beforeAll(async () => {
+  for (const load of Object.values(MODULES)) for (const d of await load()) definitions.set(d.slug, d);
+});
+
+function run(slug: string, input: Record<string, unknown> = {}): Result & { get: (id: string) => number } {
+  const d = definitions.get(slug)!;
+  const { values, errors } = resolveValues(d.inputs, input);
+  expect(errors).toEqual({});
+  const result = d.compute({ ...defaultsOf(d.inputs), ...values });
+  return Object.assign(result, {
+    get: (id: string) => {
+      const metric = [result.headline, ...result.metrics].find((x) => x.id === id);
+      if (typeof metric?.value !== 'number') throw new Error(`${slug}: metric ${id} is ${String(metric?.value)}`);
+      return metric.value;
+    },
+  });
+}
+const near = (actual: number, expected: number, relative = 1e-6) => expect(Math.abs(actual - expected), `${actual} against ${expected}`).toBeLessThanOrEqual(Math.max(Math.abs(expected) * relative, 1e-12));
+
+describe('maths core against SciPy and statsmodels', () => {
+  it.each(reference.distributions as [string, number[], number][])('%s(%j)', (name, args, expected) => {
+    near((stats as unknown as Record<string, (...a: number[]) => number>)[name](...args), expected, 1e-8);
+  });
+  it('OLS matches statsmodels on badly scaled predictors', () => {
+    const { y, x1, x2 } = reference.ols;
+    const fit = ols(y, [x1, x2])!;
+    [3.1417863813360727, 2.614957352192585e-7, -4.412440092356809].forEach((b, i) => near(fit.coefficients[i], b, 1e-8));
+    [0.556905690578293, 7.392006870839333e-8, 0.4251205771785724].forEach((b, i) => near(fit.standardErrors[i], b, 1e-8));
+    near(fit.pValues[1], 0.0011075588979411318, 1e-7);
+    near(fit.rSquared, 0.7640853532571795); near(fit.adjustedRSquared, 0.7513332101900001); near(fit.fStat, 59.91819172917887); near(fit.durbinWatson, 1.740694858069977);
+  });
+  it('OLS refuses collinear predictors', () => {
+    const { y, x1 } = reference.ols;
+    expect(ols(y, [x1, x1.map((x) => 2 * x + 1)])).toBeNull();
+  });
+});
+
+describe('time value of money', () => {
+  it('payment matches numpy-financial', () => near(payment(405_000, 0.064 / 12, 360), 2533.2989325068575, 1e-12));
+  it('IRR matches numpy-financial and finds every root', () => {
+    near(irr([-500000, 90000, 130000, 160000, 170000, 160000, 120000])!, 0.1571876564650061, 1e-10);
+    const roots = irrAll([-1000, 2300, -1320]); // exactly 10% and 20%
+    expect(roots).toHaveLength(2);
+    near(roots[0], 0.1, 1e-9); near(roots[1], 0.2, 1e-9);
+    expect(irr([100, 100])).toBeNull();
+  });
+  it('XIRR matches an independent root', () => near(run('xirr').get('xirr'), 0.09811531789930196, 1e-9));
+  it('schedules repay exactly what was lent', () => {
+    for (const extra of [0, 317]) {
+      const rows = amortize(250_000, 0.055 / 12, 360, () => extra);
+      near(rows.reduce((t, r) => t + r.principal + r.extra, 0), 250_000, 1e-10);
+      expect(rows.at(-1)!.closing).toBe(0);
+    }
+  });
+  it('clamps month ends', () => { expect(addMonths('2027-01-31', 1)).toBe('2027-02-28'); expect(addMonths('2028-01-31', 1)).toBe('2028-02-29'); expect(addMonths('2026-11-30', 3)).toBe('2027-02-28'); });
+});
+
+describe('options', () => {
+  it('Black-Scholes and parity', () => {
+    const o = bsm({ s: 100, k: 105, t: 0.25, r: 0.042, sigma: 0.25 });
+    near(o.call, 3.3653421831306787, 1e-10); near(o.put, 7.268610102760093, 1e-10);
+  });
+  it('Greeks match finite differences', () => {
+    const x = { s: 100, k: 105, t: 0.4, r: 0.03, sigma: 0.3, q: 0.02 };
+    for (const type of ['call', 'put'] as const) {
+      const g = greeks(x, type);
+      const d = (key: 's' | 't' | 'r' | 'sigma', h: number) => (bsm({ ...x, [key]: x[key] + h })[type] - bsm({ ...x, [key]: x[key] - h })[type]) / (2 * h);
+      near(g.delta, d('s', 1e-3), 1e-6); near(g.vega, d('sigma', 1e-5), 1e-6); near(g.rho, d('r', 1e-5), 1e-6); near(g.theta, -d('t', 1e-5), 1e-6);
+      near(g.gamma, (bsm({ ...x, s: 100.05 })[type] - 2 * bsm(x)[type] + bsm({ ...x, s: 99.95 })[type]) / 0.0025, 1e-4);
+    }
+  });
+  it('implied volatility inverts the price and rejects arbitrage', () => {
+    const x = { s: 100, k: 90, t: 0.5, r: 0.04, q: 0.01 };
+    near(impliedVol(bsm({ ...x, sigma: 0.37 }).put, x, 'put')!, 0.37, 1e-9);
+    expect(impliedVol(0.0001, { ...x, k: 80 }, 'call')).toBeNull();
+    expect(impliedVol(200, x, 'call')).toBeNull();
+  });
+  it('American values match an 8,000-step tree', () => {
+    near(run('american-options', { type: 'put', s: 100, k: 100, t: 1, sigma: 25, r: 4.2, q: 0 }).get('am'), 8.243710161918544, 1e-4);
+    near(run('american-options', { type: 'call', s: 110, k: 100, t: 1, sigma: 25, r: 4, q: 7 }).get('am'), 14.285659542597287, 1e-4);
+  });
+  it('an American call without dividends has no early-exercise premium', () => near(1 + run('american-options', { type: 'call', q: 0 }).get('prem'), 1, 1e-9));
+  it('exotics agree with a 400,000-path NumPy run within sampling error', () => {
+    const asian = run('exotic-options', { product: 'asian', type: 'call' });
+    expect(Math.abs(asian.get('price') - 6.77386)).toBeLessThan(4 * Math.hypot(asian.get('se'), 0.0086));
+    const barrier = run('exotic-options', { product: 'downout', type: 'call', barrier: 85 });
+    expect(Math.abs(barrier.get('price') - 11.06303)).toBeLessThan(4 * Math.hypot(barrier.get('se'), 0.0069));
+  });
+  it('Vogt smile is flagged as arbitrage and the default is not', () => {
+    expect(run('volatility-smile', { a: -0.041, b: 0.133, rho: 0.306, mu: 0.3586, eta: 0.4153, t: 1 }).verdict!.tone).toBe('bad');
+    expect(run('volatility-smile').verdict!.tone).toBe('good');
+  });
+  it('strategies report the right extremes', () => {
+    const cc = run('covered-call', { s: 100, k: 105, size: 100 });
+    near(cc.get('max'), 500 + cc.get('prem')); near(cc.get('loss'), -10_000 + cc.get('prem')); near(cc.get('be0'), 100 - cc.get('prem') / 100);
+    const pp = run('protective-put', { s: 100, k: 95, size: 100 });
+    near(pp.get('loss'), -500 - pp.get('prem')); expect(pp.get('max')).toBe(Infinity); near(pp.get('be0'), 100 + pp.get('prem') / 100);
+    const ss = run('straddle-strangle', { side: 'short', k: 90, k2: 110 });
+    expect(ss.get('loss')).toBe(-Infinity); near(ss.get('max'), ss.get('prem')); near(ss.get('be0'), 90 - ss.get('prem') / 100); near(ss.get('be1'), 110 + ss.get('prem') / 100);
+  });
+  it('hedging at fair volatility earns about nothing', () => {
+    const r = run('delta-hedging', { implied: 20, realized: 20, cost: 0, paths: 3000 });
+    expect(Math.abs(r.get('mean'))).toBeLessThan((4 * r.get('sd')) / Math.sqrt(3000) + 0.01);
+    near(r.get('sd'), r.get('rule'), 0.25);
+  });
+});
+
+describe('rates and credit', () => {
+  it('bond price, duration, and convexity', () => {
+    const b = run('bond-valuation', { coupon: 4.5, y: 4.25, t: 10 });
+    near(b.get('clean'), 1020.194865430149, 1e-10); near(b.get('mod'), 8.013048207918937, 1e-6); near(b.get('conv'), 76.66353769118055, 1e-4);
+    near(run('bond-valuation', { mode: 'yield', clean: 1020.194865430149, coupon: 4.5, t: 10 }).get('ytm'), 0.0425, 1e-9);
+  });
+  it('a par bond between coupons trades close to par, clean', () => near(run('bond-valuation', { coupon: 4, y: 4, t: 9.75 }).get('clean'), 1000, 2e-4));
+  it('a flat par curve bootstraps to flat zeros', () => {
+    const c = run('yield-curve-bootstrap', { par: [{ t: 0.5, rate: 4 }, { t: 30, rate: 4 }] });
+    near(c.get('z'), 0.04, 1e-10); near(c.get('df'), 1.02 ** -60, 1e-10); near(c.get('fwd'), 0.04, 1e-10);
+  });
+  it('a swap struck at the par rate is worth zero, and pay mirrors receive', () => {
+    const par = run('interest-rate-swap').get('par');
+    expect(Math.abs(run('interest-rate-swap', { fixed: par * 100 }).get('npv'))).toBeLessThan(1);
+    near(run('interest-rate-swap', { side: 'pay' }).get('npv'), -run('interest-rate-swap', { side: 'receive' }).get('npv'));
+  });
+  it('swaption matches SciPy, and payer minus receiver is the forward swap', () => {
+    near(run('caps-floors-swaptions').get('price'), 143773.7051259358, 1e-9);
+    const at = { forward: 3.9, strike: 4.2 };
+    const [pay, rec] = ['payer', 'receiver'].map((product) => run('caps-floors-swaptions', { ...at, product }));
+    near(pay.get('price') - rec.get('price'), 1e7 * pay.get('annuity') * -0.003, 1e-8);
+  });
+  it('Vasicek and CIR zero rates match an integral and a Riccati ODE', () => {
+    near(run('short-rate-models', { model: 'vasicek', sigma: 0.011, paths: 50 }).get('z10'), 0.036225542837834426, 1e-9);
+    near(run('short-rate-models', { model: 'cir', sigma: 0.055, paths: 50 }).get('z10'), 0.03625612247213715, 1e-8);
+  });
+  it('covered parity leaves no arbitrage at the fair forward', () => {
+    const f = run('interest-rate-parity').get('f');
+    near(f, (1.085 * 1.043) / 1.024, 1e-12);
+    expect(run('interest-rate-parity', { market: f }).get('profit')).toBeLessThan(1e-3);
+  });
+  it('T-bill quote of 95.80 for 91 days', () => {
+    const q = run('quoted-price-yields', { quote: 95.8, days: 91, face: 100 });
+    near(q.get('price'), 98.93833333333333, 1e-12); near(q.get('bdy'), 0.042, 1e-12); near(q.get('mmy'), 0.042 / 0.9893833333333333, 1e-12);
+  });
+  it('every yield converter undoes the others', () => {
+    const start = run('holding-period-yield', { rate: 1.1, t: 91 });
+    for (const [slug, id] of [['effective-annual-yield', 'eay'], ['bank-discount-yield', 'bdy'], ['bond-equivalent-yield', 'bey'], ['money-market-yield', 'mmy']]) near(run(slug, { rate: start.get(id) * 100, t: 91 }).get('hpy'), 0.011, 1e-10);
+  });
+  it('CDS: spread equals coupon means no upfront; intensity is near the credit triangle', () => {
+    const c = run('credit-default-swap', { spread: 100, coupon: '100' });
+    expect(Math.abs(c.get('up'))).toBeLessThan(1);
+    near(c.get('hazard'), c.get('triangle'), 0.01);
+  });
+  it('Merton solves the same system as SciPy', () => { const c = run('merton-credit-model'); near(c.get('V'), 9763.86038326873, 1e-8); near(c.get('sV'), 0.18465054037782608, 1e-7); });
+  it('100 PSA on a new 30-year pool peaks at 6% CPR, and 0 PSA is a plain mortgage', () => {
+    near(run('mortgage-prepayment-psa', { psa: 100 }).get('peak'), 0.06, 1e-12);
+    near(1 + run('mortgage-prepayment-psa', { psa: 0 }).get('pre'), 1, 1e-12);
+    near(run('mortgage-prepayment-psa', { psa: 200, fee: 0, wac: 6, y: 6 }).get('px'), 100, 1e-10); // par at its own coupon, any speed
+  });
+  it('waterfall pays coupons with no defaults and conserves cash', () => {
+    const w = run('securitization-waterfall', { dr: 0 });
+    near(w.get('s'), 0.06, 1e-8); near(w.get('m'), 0.095, 1e-8);
+    const stressed = run('securitization-waterfall', { dr: 9 }).tables![0].rows as number[][];
+    const paid = stressed.reduce((t, r) => t + r[5] + r[6] + r[7], 0);
+    const [loans, recoveries, interest] = [stressed.at(-1)![1], ...[4, 3].map((c) => stressed.reduce((t, r) => t + r[c], 0))];
+    const reserveInterest = stressed.slice(0, -1).reduce((t, r) => t + r[8] * 0.04, 0);
+    near(paid, loans + recoveries + interest + reserveInterest, 1e-9);
+  });
+});
+
+describe('portfolio and trading', () => {
+  it('efficient frontier matches an SLSQP optimizer', () => {
+    const f = run('efficient-frontier');
+    near(f.get('sharpe'), 0.22808751349071, 1e-7); near(f.get('mv'), 0.0536508668693788, 1e-7);
+    [0.4423410359767539, 0.24839667554401154, 0.3092622884792346, 0].forEach((w, i) => expect(Math.abs((f.tables![0].rows[i][1] as number) - w)).toBeLessThan(1e-4));
+  });
+  it('Black-Litterman with no views returns the market portfolio', () => {
+    const b = run('black-litterman', { views: [] });
+    for (const row of b.tables![0].rows) near(row[4] as number, row[3] as number, 1e-9);
+    expect(b.get('te')).toBeLessThan(1e-7);
+  });
+  it('Almgren-Chriss reproduces the paper’s example (κ about 0.61 a day)', () => {
+    const e = run('optimal-execution', { qty: 1e6, price: 50, adv: 5e6, vol: (0.95 / 50) * Math.sqrt(252) * 100, spread: 25, days: 5, n: 5, lambda: 1 });
+    near(1 / e.get('half'), 0.6070761632470627, 1e-9);
+  });
+  it('Avellaneda-Stoikov spread matches the closed form', () => near(run('market-making', { paths: 50 }).get('spread'), 0.1 * 4 + 20 * Math.log(1 + 0.1 / 1.5), 1e-12));
+  it('Kelly: a 60% even-money coin says 20%; half Kelly keeps about 75% of growth', () => {
+    near(run('kelly-criterion', { mode: 'bet', prob: 60, odds: 1 }).get('full'), 0.2, 1e-12);
+    near(run('kelly-criterion', { mode: 'invest', mu: 5, sigma: 16, fraction: 50 }).get('share'), 0.75, 1e-12);
+  });
+  it('GARCH recovers persistence in simulated data', () => { const g = run('garch-volatility', { model: 'gjr' }); expect(g.get('per')).toBeGreaterThan(0.9); expect(g.get('per')).toBeLessThan(1); expect(g.get('lr')).toBeLessThan(0.001); });
+  it('sample betas land near the betas that generated the data', () => {
+    [[2, 1.55], [3, 1.15], [4, 0.62], [5, 0.38]].forEach(([asset, beta]) => { const b = run('beta-capm', { asset }); expect(b.get('blo') - 0.1).toBeLessThan(beta); expect(b.get('bhi') + 0.1).toBeGreaterThan(beta); });
+  });
+  it('expected shortfall is at least VaR at the same level', () => { const r = run('var-expected-shortfall', { varLevel: 97.5, esLevel: 97.5 }); expect(r.get('es1')).toBeGreaterThanOrEqual(r.get('var1')); });
+  it('Monte Carlo mean matches theory', () => near(run('monte-carlo-simulation', { mu: 8, sigma: 20, t: 1, paths: 20000 }).get('mean'), 108, 0.01));
+  it('jumps change the tail, not the mean', () => near(run('monte-carlo-simulation', { mu: 8, t: 1, jumps: 2, size: -10, paths: 20000 }).get('mean'), 108, 0.015));
+});
+
+describe('banking and corporate finance', () => {
+  const bridgeTies = (result: Result) => {
+    for (const chart of (result.charts ?? []).filter((c): c is BridgeChart => c.type === 'bridge')) {
+      let total = 0;
+      for (const s of chart.steps) { if (s.total) { if (total !== 0) near(total, s.value, 1e-6); total = s.value; } else total += s.value; }
+    }
+  };
+  it.each(['wacc', 'dcf-valuation', 'lbo-model', 'merger-model', 'net-cash-flow', 'economic-value-added', 'raroc', 'altman-z-score', 'dupont-analysis', 'hedge-fund-fees', 'stock-profit-loss'])('%s: bridge steps add up to their totals', (slug) => {
+    for (const preset of [{ values: {} }, ...(definitions.get(slug)!.presets ?? [])]) bridgeTies(run(slug, preset.values));
+  });
+  it('DCF: no growth, no reinvestment is a perpetuity', () => {
+    const v = run('dcf-valuation', { revenue: 1000, g1: 0, gN: 0, m1: 20, mN: 20, da: 0, capex: 0, nwc: 0, sbc: 0, tax: 25, wacc: 10, g: 0, mid: false, debt: 0, shares: 100 });
+    near(v.get('ev'), 1500, 1e-10); near(v.get('share'), 15, 1e-10);
+  });
+  it('LBO: with no debt, fees, or growth, IRR is the cash yield plus nothing', () => {
+    const v = run('lbo-model', { ebitda: 100, revenue: 500, entry: 10, exit: 10, tl: 0, notes: 0, fees: 0, minCash: 0, roll: 0, g: 0, margin: 0, da: 0, capex: 0, nwc: 0, tax: 0, pool: 0, hold: 5 });
+    near(v.get('moic'), 1.5, 1e-10); near(v.get('irr'), 1.5 ** 0.2 - 1, 1e-10);
+  });
+  it('LBO: the 163(j) cap can only raise cash tax', () => expect(run('lbo-model', { tl: 5, notes: 3, cap: true }).get('irr')).toBeLessThan(run('lbo-model', { tl: 5, notes: 3, cap: false }).get('irr')));
+  it('merger: all-stock at equal P/E without a premium is neutral', () => {
+    const v = run('merger-model', { aPrice: 80, aShares: 500, aIncome: 2000, tPrice: 40, tShares: 150, tIncome: 300, premium: 0, stock: 100, cash: 0, fees: 0, syn: 0, intang: 0 });
+    expect(Math.abs(v.get('acc'))).toBeLessThan(1e-12);
+  });
+  it('merger: break-even synergies give exactly zero accretion', () => {
+    const syn = run('merger-model', { tIncome: 110, premium: 45 }).get('be');
+    expect(syn).toBeGreaterThan(0);
+    expect(Math.abs(run('merger-model', { tIncome: 110, premium: 45, syn }).get('acc'))).toBeLessThan(1e-10);
+  });
+  it('three statements balance in every preset', () => {
+    for (const preset of [{ values: {} }, ...definitions.get('three-statement-model')!.presets!]) for (const c of (run('three-statement-model', preset.values).tables![2].rows.at(-1) as (string | number)[]).slice(1)) expect(Math.abs(c as number)).toBeLessThan(1e-6);
+  });
+  it('cap table: ownership and payouts add up at any exit', () => {
+    for (const exit of [5e6, 40e6, 90e6, 500e6]) for (const participating of [false, true]) {
+      const c = run('cap-table', { exit, participating });
+      near((c.tables![1].rows as (number | string)[][]).reduce((t, r) => t + (r[1] as number), 0), exit, 1e-9);
+    }
+    near(run('cap-table').tables![0].rows[0][5] as number, 2.5 / 11.5, 1e-12);
+  });
+  it('WACC with no debt is the unlevered cost of equity', () => { const w = run('wacc', { leverage: 0 }); near(w.get('wacc'), w.get('ke'), 1e-12); near(w.get('beta'), w.get('asset'), 1e-12); });
+  it('Gordon: 2.00 growing at 4%, required 9%, is 41.60; implied growth inverts it', () => { near(run('gordon-growth-model').get('value'), 41.6, 1e-12); near(run('gordon-growth-model', { price: 41.6 }).get('ig'), 0.04, 1e-12); });
+  it('MM with taxes: value rises by T × D', () => { const x = run('modigliani-miller', { theory: 'tax', tax: 21, debt: 300 }); near(x.get('vl') - x.get('vu'), 63, 1e-9); });
+  it('EVA discounted equals DCF value over capital', () => near(run('economic-value-added', { years: 1 }).get('mva'), run('economic-value-added').get('eva') / 1.09, 1e-12));
+  it('EPS: the split leaves income alone and doubles shares', () => {
+    const plain = { prefDiv: 0, options: 0, debt: 0, debtShares: 0, prefShares: 0 };
+    near(run('earnings-per-share', { ...plain, events: [{ type: 'split', month: 6, qty: 2 }] }).get('basic'), 150 / 80, 1e-12);
+    near(run('earnings-per-share', { ...plain, events: [{ type: 'issue', month: 6, qty: 4_000_000 }] }).get('basic'), 150 / 42, 1e-12);
+  });
+  it('inventory: every method accounts for the goods available', () => { for (const r of run('inventory-valuation').tables![0].rows as (string | number)[][]) near((r[1] as number) + (r[2] as number), 1500 * 36 + 950 * 37.5 + 1400 * 38 + 1700 * 40.5 + 1150 * 42, 1e-12); });
+  it('MACRS tables and every book method recover the cost', () => {
+    for (const cls of ['3', '5', '7', '15']) near(run('depreciation', { method: 'macrs', cls }).get('total'), 250_000, 1e-9);
+    for (const method of ['sl', 'ddb', 'syd', 'uop']) near(run('depreciation', { method }).get('total'), 225_000, 1e-9);
+  });
+  it('HHI uses the 2023 thresholds', () => { const h = run('market-concentration-hhi', { firms: [32, 27, 23, 18].map((share, i) => ({ name: String(i), share })), a: 3, b: 4 }); expect(h.get('pre')).toBe(2606); expect(h.get('delta')).toBe(828); expect(h.verdict!.tone).toBe('bad'); });
+});
+
+describe('US and Indian rules', () => {
+  // Cumulative tax at each threshold as printed in Rev. Proc. 2026-35.
+  it.each([
+    ['single', [[12_800, 1_280], [52_025, 5_987], [109_125, 18_549], [208_325, 42_357], [264_550, 60_349], [661_375, 199_237.75]]],
+    ['joint', [[25_600, 2_560], [104_050, 11_974], [218_250, 37_098], [416_650, 84_714], [529_100, 120_698], [793_650, 213_290.5]]],
+    ['head', [[18_250, 1_825], [69_650, 7_993], [109_100, 16_672], [208_300, 40_480], [264_550, 58_480], [661_350, 197_360]]],
+  ] as const)('2027 brackets, %s, match the IRS table', (filing, table) => {
+    for (const [income, tax] of table) near(ordinaryTax(income, '2027', filing).tax, tax, 1e-10);
+  });
+  it('Social Security stops at the wage base; Medicare surtax starts at 200,000', () => {
+    const t = run('us-income-tax', { year: '2027', wages: 300_000, other: 0, gains: 0, pretax: 0, cafeteria: 0 });
+    near(t.get('fica'), 11_922.6 + 4_350 + 900, 1e-10);
+  });
+  it('gains stacked in the 0% band are untaxed', () => { const t = run('us-income-tax', { year: '2027', wages: 0, other: 0, gains: 60_000, pretax: 0, cafeteria: 0, state: 0 }); expect(t.get('fed')).toBe(0); });
+  it('401(k) contributions stop at the IRS limit', () => { near(run('us-401k', { year: '2027', salary: 400_000, pctOwn: 20 }).get('mine'), 25_500, 1e-12); near(run('us-401k', { year: '2027', salary: 400_000, pctOwn: 20, age: 61 }).get('mine'), 37_250, 1e-12); });
+  it('Roth and traditional tie when nothing separates them', () => {
+    const r = run('roth-vs-traditional', { now: 22, later: 22, drag: 0, cg: 0 });
+    expect(r.get('diff')).toBeLessThan(1e-6 * r.get('roth'));
+  });
+  it('SSY: ₹50,000 a year from age 0 at 8.2% matures near ₹23.94 lakh', () => near(run('sukanya-samriddhi-yojana', { deposit: 50_000, rate: 8.2 }).get('mat'), 50_000 * ((1.082 ** 15 - 1) / 0.082) * 1.082 * 1.082 ** 6, 1e-10));
+  it('EPF: the pension takes 8.33% of the capped wage', () => { const rows = run('employees-provident-fund', { wage: 60_000 }).tables![0].rows as number[][]; near(rows[0][4], 25_000 * 0.0833 * 12, 1e-12); near(rows[0][3] + rows[0][4], 60_000 * 0.12 * 12, 1e-12); });
+  it('TDS: crossing the yearly limit catches earlier payments; goods tax only the excess', () => {
+    expect(run('tds-india', { kind: 'contractor', amount: 28_000, earlier: 60_000 }).get('tds')).toBe(0);
+    expect(run('tds-india', { kind: 'contractor', amount: 28_000, earlier: 80_000 }).get('tds')).toBe(1080);
+    expect(run('tds-india', { kind: 'goods', amount: 60e5 }).get('tds')).toBe(1000);
+    expect(run('tds-india', { kind: 'professional', amount: 80_000, pan: false }).get('rate')).toBe(0.2);
+  });
+  it('margin call prices follow the textbook formula', () => { near(run('margin-trading', { price: 80, initial: 50, maint: 25 }).get('call'), 80 * 0.5 / 0.75, 1e-12); near(run('margin-trading', { side: 'short', price: 80, initial: 50, maint: 30 }).get('call'), 120 / 1.3, 1e-12); });
+});
+
+describe('statistics', () => {
+  it('Welch and Student agree when groups match', () => { const base = { x1: 5, s1: 2, n1: 20, x2: 4, s2: 2, n2: 20 }; near(run('t-test', { mode: 'welch', ...base }).get('t'), run('t-test', { mode: 'pooled', ...base }).get('t'), 1e-12); near(run('t-test', { mode: 'welch', ...base }).get('df'), 38, 1e-12); });
+  it('squared t equals the two-group ANOVA F', () => { const t = run('t-test', { mode: 'pooled', x1: 5, s1: 2, n1: 20, x2: 4, s2: 3, n2: 25 }).get('t'); near(run('f-test', { mode: 'anova', groups: [{ label: 'a', mean: 5, sd: 2, size: 20 }, { label: 'b', mean: 4, sd: 3, size: 25 }] }).get('f'), t * t, 1e-10); });
+  it('squared two-proportion z equals the 2×2 chi-square', () => { const z = run('z-test', { mode: 'prop2', p1: 30, n1: 200, p2: 20, n2: 200 }).get('z'); near(run('chi-square-test', { mode: 'independence', counts: [{ label: 'y', a: 60, b: 40 }, { label: 'n', a: 140, b: 160 }] }).get('chi2'), z * z, 1e-10); });
+});
+
+describe('pasted data', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')},${100 + i},"${50 - i}"`).join('\n');
+  it('reads dates, quotes, and prices', () => { const d = parseSeries(`date,A,B\n${rows}`, 'prices', 2); expect(d.names).toEqual(['A', 'B']); expect(d.returns[0]).toHaveLength(11); near(d.returns[0][0], 0.01, 1e-12); });
+  it('explains bad cells, short data, and mislabeled returns', () => {
+    expect(() => parseSeries(`date,A,B\n${rows.replace('105', 'n/a')}`, 'prices', 2)).toThrow(/Row 7, column "A" is not a number/);
+    expect(() => parseSeries('A,B\n1,2', 'prices', 2)).toThrow(/at least 11 rows/);
+    expect(() => parseSeries(`date,A,B\n${rows}`, 'returns', 2)).toThrow(/above 100%/);
+  });
+});

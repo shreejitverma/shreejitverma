@@ -1,0 +1,165 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CATEGORIES, SIMULATIONS, TRACKS, findSimulation, relatedSimulations, searchSimulations } from '@/app/lib/simulations/catalog';
+import { MODULES } from '@/app/lib/simulations/registry';
+import { defaultsOf, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
+import { InputError, type AnyDefinition, type Result, type Values } from '@/app/lib/simulations/types';
+import { mulberry32 } from '@/app/lib/simulations/math/random';
+
+const definitions = new Map<string, AnyDefinition>();
+beforeAll(async () => {
+  for (const load of Object.values(MODULES)) for (const definition of await load()) definitions.set(definition.slug, definition);
+});
+
+const bad = (x: unknown) => typeof x === 'number' && Number.isNaN(x);
+
+// Structural contract every result must meet, whatever the inputs.
+function problems(result: Result): string[] {
+  const out: string[] = [];
+  const metrics = [result.headline, ...result.metrics];
+  for (const metric of metrics) if (bad(metric.value)) out.push(`metric ${metric.id} is NaN`);
+  if (new Set(metrics.map((x) => x.id)).size !== metrics.length) out.push('duplicate metric ids');
+  for (const chart of result.charts ?? []) {
+    const at = `chart "${chart.title}"`;
+    if (chart.type === 'line' || chart.type === 'scatter') {
+      const series = chart.type === 'line' ? chart.series : [...chart.groups, ...(chart.lines ?? [])];
+      for (const s of series) for (const [x, y] of s.points) if (!Number.isFinite(x) || (y !== null && !Number.isFinite(y))) { out.push(`${at}: ${s.name} has a non-finite point (${x}, ${y})`); break; }
+      if (chart.type === 'line') for (const ref of chart.refs ?? []) if (bad(ref.value)) out.push(`${at}: reference ${ref.label} is NaN`);
+      if (new Set(series.map((s) => s.name)).size !== series.length) out.push(`${at}: duplicate series names`);
+    }
+    if (chart.type === 'bar') for (const s of chart.series) { if (s.values.length !== chart.categories.length) out.push(`${at}: ${s.name} length mismatch`); if (s.values.some((y) => !Number.isFinite(y))) out.push(`${at}: ${s.name} has a non-finite value`); }
+    if (chart.type === 'bridge' && chart.steps.some((s) => !Number.isFinite(s.value))) out.push(`${at}: non-finite step`);
+    if (chart.type === 'split' && chart.parts.some((s) => !Number.isFinite(s.value) || s.value < 0)) out.push(`${at}: invalid part`);
+    if (chart.type === 'range' && chart.bars.some((b) => !Number.isFinite(b.low) || !Number.isFinite(b.high) || b.low > b.high)) out.push(`${at}: invalid range`);
+    if (chart.type === 'lattice' && chart.levels.some((l, i) => l.length !== i + 1 || l.some((x) => !Number.isFinite(x)))) out.push(`${at}: invalid lattice`);
+  }
+  for (const table of result.tables ?? []) {
+    for (const row of table.rows) if (row.length !== table.columns.length) { out.push(`table "${table.title}" row has ${row.length} cells for ${table.columns.length} columns`); break; }
+    if (table.rows.some((row) => row.some(bad))) out.push(`table "${table.title}" contains NaN`);
+  }
+  return out;
+}
+
+describe('catalog', () => {
+  it('has one definition for every entry and no orphans', () => {
+    expect([...definitions.keys()].sort()).toEqual(SIMULATIONS.map((s) => s.slug).sort());
+    expect(new Set(SIMULATIONS.map((s) => s.slug)).size).toBe(SIMULATIONS.length);
+    expect(SIMULATIONS).toHaveLength(100);
+  });
+
+  it('files each definition under the module the catalog names', async () => {
+    for (const entry of SIMULATIONS) expect((await MODULES[entry.module]()).some((d) => d.slug === entry.slug), entry.slug).toBe(true);
+  });
+
+  it('uses every category and only real slugs in tracks', () => {
+    for (const id of Object.keys(CATEGORIES)) expect(SIMULATIONS.some((s) => s.category === id), id).toBe(true);
+    for (const track of TRACKS) for (const slug of track.slugs) expect(findSimulation(slug), slug).toBeDefined();
+  });
+
+  it('suggests related simulations without repeating the current one', () => {
+    for (const entry of SIMULATIONS) {
+      const related = relatedSimulations(entry);
+      expect(related).toHaveLength(4);
+      expect(related.map((r) => r.slug)).not.toContain(entry.slug);
+    }
+  });
+
+  it.each([['lbo', 'lbo-model'], ['emi', 'loan-payment'], ['80c', 'elss-tax-saver'], ['npv', 'capital-budgeting'], ['fifo', 'inventory-valuation'], ['sharpe', 'risk-adjusted-returns'], ['401k', 'us-401k'], ['hhi', 'market-concentration-hhi'], ['moratorium', 'loan-deferment'], ['black scholes', 'black-scholes'], ['expected shortfall', 'var-expected-shortfall']])('finds "%s" first', (query, slug) => {
+    expect(searchSimulations(query)[0]?.slug).toBe(slug);
+  });
+  it('returns nothing for nonsense', () => expect(searchSimulations('zzzz qqqq')).toEqual([]));
+
+  it('has complete written content without em dashes', () => {
+    for (const d of definitions.values()) {
+      expect(d.about.length, d.slug).toBeGreaterThan(60);
+      for (const list of [d.formulas, d.insights, d.assumptions]) expect(list.length, d.slug).toBeGreaterThan(0);
+      const { compute: _compute, ...text } = d;
+      void _compute;
+      expect(JSON.stringify(text), d.slug).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+});
+
+describe('every simulation', () => {
+  it.each(SIMULATIONS.map((s) => s.slug))('%s: defaults and presets give a clean result', (slug) => {
+    const d = definitions.get(slug)!;
+    const defaults = defaultsOf(d.inputs);
+    // The defaults themselves must pass validation.
+    expect(resolveValues(d.inputs, defaults).errors).toEqual({});
+    expect(problems(d.compute(defaults))).toEqual([]);
+    for (const preset of d.presets ?? []) {
+      for (const id of Object.keys(preset.values)) expect(Object.hasOwn(d.inputs, id), `${preset.name}: ${id}`).toBe(true);
+      const { values, errors } = resolveValues(d.inputs, { ...defaults, ...preset.values });
+      expect(errors, preset.name).toEqual({});
+      expect(problems(d.compute(values)), preset.name).toEqual([]);
+    }
+  });
+
+  it.each(SIMULATIONS.map((s) => s.slug))('%s: random inputs give a clean result or a clear message', (slug) => {
+    const d = definitions.get(slug)!;
+    const random = mulberry32(slug.length * 7919 + slug.charCodeAt(0));
+    const bases = [{}, ...(d.presets ?? []).map((q) => q.values)];
+    const mutate = (field: Field, value: Values[string]): Values[string] => {
+      if (random() < 0.45) return value;
+      switch (field.kind) {
+        case 'number': {
+          const near = (value as number) * (0.3 + 1.6 * random()) + (random() < 0.1 ? field.step * 3 : 0);
+          const edge = random();
+          const picked = edge < 0.06 ? field.min : edge < 0.1 && field.max < 1e6 ? field.max : near;
+          const clamped = Math.min(field.max, Math.max(field.min, picked));
+          return field.integer ? Math.min(field.max, Math.max(field.min, Math.round(clamped))) : clamped;
+        }
+        case 'choice': { const keys = Object.keys(field.options); return keys[Math.floor(random() * keys.length)]; }
+        case 'flag': return random() < 0.5;
+        case 'rows': return (value as Record<string, number | string>[]).map((row) => Object.fromEntries(Object.entries(row).map(([k, x]) => { const c = field.columns[k]; return [k, typeof x === 'number' && c.type === 'number' ? Math.min(c.max ?? 1e12, Math.max(c.min ?? -1e12, x * (random() < 0.5 ? 1 : 0.4 + 1.2 * random()))) : x]; })));
+        default: return value;
+      }
+    };
+    const runs = d.heavy ? 12 : 60;
+    let computed = 0;
+    for (let i = 0; i < runs; i++) {
+      const base = { ...defaultsOf(d.inputs), ...bases[i % bases.length] } as Values;
+      const raw = Object.fromEntries(Object.entries(d.inputs).map(([id, field]) => [id, mutate(field, base[id])]));
+      for (const key of ['paths', 'steps']) if (typeof raw[key] === 'number' && d.heavy) raw[key] = Math.min(raw[key], Math.max((d.inputs[key] as { min: number }).min, 300));
+      const { values, errors } = resolveValues(d.inputs, raw);
+      expect(errors).toEqual({});
+      try {
+        expect(problems(d.compute(values)), JSON.stringify(raw)).toEqual([]);
+        computed++;
+      } catch (error) {
+        if (!(error instanceof InputError)) throw new Error(`${slug} failed on ${JSON.stringify(raw)}: ${error instanceof Error ? error.message : error}`, { cause: error });
+        expect(error.message.length).toBeGreaterThan(15);
+      }
+    }
+    expect(computed, 'at least a fifth of random inputs should compute').toBeGreaterThan(runs / 5);
+  });
+
+  it.each(SIMULATIONS.map((s) => s.slug))('%s: share links round-trip', (slug) => {
+    const d = definitions.get(slug)!;
+    expect(toParams(d.inputs, defaultsOf(d.inputs)).size).toBe(0);
+    for (const preset of d.presets ?? []) {
+      const { values } = resolveValues(d.inputs, preset.values);
+      const back = resolveValues(d.inputs, Object.fromEntries(new URLSearchParams(toParams(d.inputs, values).toString())));
+      expect(back.errors).toEqual({});
+      expect(back.values).toEqual(values);
+    }
+  });
+});
+
+describe('input parsing', () => {
+  it('rejects what is not a plain number, and says which field', async () => {
+    const d = definitions.get('black-scholes')!;
+    for (const s of ['abc', '', '1e999', 'NaN', '0x10', null, {}, []]) expect(resolveValues(d.inputs, { s }).errors.s, String(s)).toMatch(/Spot price/);
+    expect(resolveValues(d.inputs, { s: '1,250.50' }).values.s).toBe(1250.5);
+    expect(resolveValues(d.inputs, { s: -5 }).errors.s).toMatch(/must be/);
+  });
+  it('ignores unknown and inherited keys', () => {
+    const d = definitions.get('cagr')!;
+    const { values, errors } = resolveValues(d.inputs, JSON.parse('{"__proto__": 1, "nope": 2}'));
+    expect(errors).toEqual({});
+    expect(values).toEqual(defaultsOf(d.inputs));
+  });
+  it('never puts pasted data in a share link', () => {
+    const d = definitions.get('beta-capm')!;
+    expect(toParams(d.inputs, { ...defaultsOf(d.inputs), csv: 'secret,data' }).toString()).not.toContain('secret');
+  });
+});
