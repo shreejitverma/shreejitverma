@@ -18,7 +18,7 @@ export function webMcpScript(pages: Pick<SitePage, 'path' | 'title' | 'summary'>
   const known = new Set(pages.map((p) => p.path));
   const pagePath = (path) => {
     const value = typeof path === 'string' ? (path.split('#')[0] || '/') : '';
-    if (!known.has(value)) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
+    if (!known.has(value) && !/^\\/simulations\\/[a-z0-9-]+$/.test(value)) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
     return value;
   };
   const get = async (url, init) => {
@@ -70,12 +70,42 @@ export function webMcpScript(pages: Pick<SitePage, 'path' | 'title' | 'summary'>
       execute: async ({ path }) => ({ path, markdown: await (await get(pagePath(path), { headers: { Accept: 'text/markdown' } })).text() }),
     },
     {
+      name: 'list_simulations',
+      title: 'List finance simulations',
+      description: 'Interactive finance simulations on this site, optionally filtered by keywords. Open one with open_page, or compute it with run_simulation.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Keywords, e.g. "LBO"' } } },
+      annotations: { readOnlyHint: true },
+      execute: async ({ query } = {}) => (await get('${AGENT_PATHS.simulations}?' + new URLSearchParams({ q: String(query || '') }))).json(),
+    },
+    {
+      name: 'run_simulation',
+      title: 'Run a finance simulation',
+      description: 'Compute one simulation. Inputs left out use defaults; percent inputs are entered as 5 for 5%. Set describe to true to list the inputs first.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string', description: 'From list_simulations, e.g. "black-scholes"' },
+          inputs: { type: 'object', description: 'Input values by id, e.g. {"s": 100, "k": 105}' },
+          describe: { type: 'boolean' },
+        },
+        required: ['slug'],
+      },
+      annotations: { readOnlyHint: true },
+      execute: async ({ slug, inputs, describe }) => {
+        const query = describe ? 'describe' : new URLSearchParams(Object.entries(inputs || {}).map(([id, value]) => [id, typeof value === 'object' ? JSON.stringify(value) : String(value)]));
+        const response = await fetch('${AGENT_PATHS.simulations}/' + encodeURIComponent(String(slug)) + '?' + query);
+        return response.json();
+      },
+    },
+    {
       name: 'open_page',
       title: 'Open a page',
       description: 'Navigate this browser tab to a page on the site, optionally at a section (for example "/#experience").',
       inputSchema: pathArg('Page path, optionally with a #section, e.g. "/resume" or "/#projects"'),
       execute: async ({ path }) => {
-        pagePath(path);
+        const page = pagePath(path);
+        // Simulations are not in the list above, so ask the server.
+        if (!known.has(page)) await get(page, { method: 'HEAD' });
         location.assign(path);
         return { opened: path };
       },

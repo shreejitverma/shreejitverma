@@ -24,6 +24,7 @@ export const AGENT_PATHS = {
   did: '/.well-known/did.json',
   openapi: '/openapi.json',
   search: '/api/search',
+  simulations: '/api/simulations',
   agentSearch: '/.well-known/search',
   resumeJson: '/resume.json',
   llms: '/llms.txt',

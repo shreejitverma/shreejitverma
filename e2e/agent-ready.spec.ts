@@ -315,7 +315,7 @@ test.describe('WebMCP', () => {
     // registered by the load event (not after hydration).
     await page.goto('/', { waitUntil: 'load' });
     expect(await page.evaluate(() => Object.keys((window as unknown as { __webmcpTools: object }).__webmcpTools).sort()))
-      .toEqual(['get_resume', 'list_pages', 'open_page', 'read_page', 'search_profile']);
+      .toEqual(['get_resume', 'list_pages', 'list_simulations', 'open_page', 'read_page', 'run_simulation', 'search_profile']);
     const markdown = await page.evaluate(async () => {
       const tools = (window as unknown as { __webmcpTools: Record<string, { execute: (input: object) => Promise<{ markdown: string }> }> }).__webmcpTools;
       return (await tools.read_page.execute({ path: '/work/trishul' })).markdown;
@@ -326,5 +326,20 @@ test.describe('WebMCP', () => {
       return tools.search_profile.execute({ query: 'FPGA', limit: 1 });
     });
     expect(search.results[0].title).toContain('Trishul');
+  });
+
+  test('open_page opens a simulation and refuses one that does not exist', async ({ page }) => {
+    await page.addInitScript(() => {
+      const tools: Record<string, { execute: (input: object) => Promise<unknown> }> = {};
+      Object.defineProperty(document, 'modelContext', { value: { registerTool: async (tool: { name: string; execute: (input: object) => Promise<unknown> }) => { tools[tool.name] = tool; } } });
+      (window as unknown as { __webmcpTools: typeof tools }).__webmcpTools = tools;
+    });
+    await page.goto('/', { waitUntil: 'load' });
+    const open = (path: string) => page.evaluate((target) => (window as unknown as { __webmcpTools: Record<string, { execute: (input: object) => Promise<unknown> }> }).__webmcpTools.open_page.execute({ path: target }).then(() => 'opened', (error: Error) => error.message), path);
+    expect(await open('/simulations/blackscholes')).toContain('404');
+    expect(await open('/simulations/../api/search')).toContain('Unknown page');
+    expect(new URL(page.url()).pathname).toBe('/');
+    await open('/simulations/black-scholes').catch(() => {}); // the navigation may end the call
+    await expect(page).toHaveURL(/\/simulations\/black-scholes$/);
   });
 });

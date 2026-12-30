@@ -4,6 +4,7 @@
 import { HEADLINE, SITE_URL } from '../profile';
 import { AGENT_API_VERSION, AGENT_PATHS } from './constants';
 import { SEARCH_KINDS } from './knowledge';
+import { CATEGORIES, SIMULATIONS } from '../simulations/catalog';
 import { AUTH_PATHS, SCOPE_DESCRIPTIONS, url } from '../auth/config';
 import { opportunitySchema } from '../opportunities';
 import * as z from 'zod/v4';
@@ -68,6 +69,34 @@ export function openApiDocument() {
               },
             },
             '400': { description: 'Missing or invalid query' },
+          },
+        },
+      },
+      [AGENT_PATHS.simulations]: {
+        get: {
+          operationId: 'listSimulations',
+          summary: 'List the finance simulations',
+          parameters: [
+            { name: 'q', in: 'query', required: false, schema: { type: 'string', maxLength: 200 }, example: 'implied volatility' },
+            { name: 'category', in: 'query', required: false, schema: { type: 'string', enum: Object.keys(CATEGORIES) } },
+          ],
+          responses: { '200': { description: 'Matching simulations, best match first', content: { 'application/json': { schema: { type: 'object', required: ['total', 'simulations'], properties: { total: { type: 'integer' }, simulations: { type: 'array', items: { type: 'object' } } } } } } }, '400': { description: 'Unknown category' } },
+        },
+      },
+      [`${AGENT_PATHS.simulations}/{slug}`]: {
+        get: {
+          operationId: 'runSimulation',
+          summary: 'Run a finance simulation',
+          description: 'Every other query parameter is an input of the simulation; anything left out uses its default. Add `describe` to get the inputs, units, formulas, and assumptions instead of a result. Percent inputs are entered as 5 for 5%. Row inputs are JSON arrays.',
+          parameters: [
+            { name: 'slug', in: 'path', required: true, schema: { type: 'string', enum: SIMULATIONS.map((s) => s.slug) }, example: 'black-scholes' },
+            { name: 'describe', in: 'query', required: false, allowEmptyValue: true, schema: { type: 'string' } },
+            { name: 'inputs', in: 'query', required: false, style: 'form', explode: true, schema: { type: 'object', additionalProperties: true }, example: { s: 100, k: 105, sigma: 25 } },
+          ],
+          responses: {
+            '200': { description: 'Headline result, supporting metrics, and tables', content: { 'application/json': { schema: { type: 'object' } } } },
+            '400': { description: 'An input is unknown, out of range, or inconsistent with the others; the message says which' },
+            '404': { description: 'No such simulation' },
           },
         },
       },

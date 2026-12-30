@@ -1,5 +1,5 @@
 import { MetadataRoute } from 'next';
-import { SITE_PAGES } from './lib/agent/pages';
+import { SIMULATION_PAGES, SITE_PAGES } from './lib/agent/pages';
 import { SITE_URL } from './lib/profile';
 import { lastRevision, toInstant } from './lib/content/schema';
 
@@ -10,7 +10,7 @@ import { lastRevision, toInstant } from './lib/content/schema';
 // crawlers that still read them.
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    ...SITE_PAGES.map((page) => ({
+    ...[...SITE_PAGES, ...SIMULATION_PAGES].map((page) => ({
       url: `${SITE_URL}${page.path === '/' ? '' : page.path}`,
       ...(page.published ? { lastModified: toInstant(lastRevision(page.published, page.updated)) } : {}),
       changeFrequency: page.changeFrequency,

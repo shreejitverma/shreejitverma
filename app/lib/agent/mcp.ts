@@ -11,6 +11,8 @@ import {
 import { PageFetchError, renderPageMarkdown, selfFetchOrigin } from './markdown';
 import { findPage, SITE_PAGES } from './pages';
 import { buildJsonResume } from './resume-json';
+import { CATEGORIES, type CategoryId } from '../simulations/catalog';
+import { describeSimulation, listSimulations, runSimulation, type RunOutcome } from '../simulations/api';
 
 // Every tool only reads public data, so clients may call them without
 // confirmation and retry them freely.
@@ -18,6 +20,7 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
+const outcome = (result: RunOutcome): CallToolResult => ({ ...json(result.body), ...(result.status === 200 ? {} : { isError: true }) });
 const failure = (message: string): CallToolResult => ({ content: [{ type: 'text', text: message }], isError: true });
 
 interface ToolSpec {
@@ -117,6 +120,27 @@ export const MCP_TOOLS: ToolSpec[] = [
     run: () => json(buildJsonResume()),
   }),
   defineTool({
+    name: 'list_simulations',
+    title: 'List finance simulations',
+    description: 'Finance simulations this site can run (option pricing, swaps, CDS, DCF, LBO, merger models, VaR, mortgages, US taxes, statistics, and more). Filter by keyword or category. Use run_simulation with a slug from here.',
+    inputSchema: z.object({
+      query: z.string().max(200).optional().describe('Keywords, e.g. "implied volatility" or "LBO"'),
+      category: z.enum(Object.keys(CATEGORIES) as [CategoryId, ...CategoryId[]]).optional(),
+    }),
+    run: ({ query, category }) => json(listSimulations(query, category)),
+  }),
+  defineTool({
+    name: 'run_simulation',
+    title: 'Run a finance simulation',
+    description: 'Computes one simulation and returns its results and tables. Inputs left out use defaults. Set describe to true to get the inputs, units, and formulas first. Percent inputs are entered as 5 for 5%.',
+    inputSchema: z.object({
+      slug: z.string().max(80).describe('From list_simulations, e.g. "black-scholes"'),
+      inputs: z.record(z.string().max(40), z.unknown()).optional().describe('Input values by id, e.g. {"s": 100, "k": 105, "sigma": 25}'),
+      describe: z.boolean().optional().describe('Return the inputs and formulas instead of running it'),
+    }),
+    run: async ({ slug, inputs, describe }) => outcome(describe ? await describeSimulation(slug) : await runSimulation(slug, inputs ?? {})),
+  }),
+  defineTool({
     name: 'list_pages',
     title: 'List site pages',
     description: 'Every page on shreejitverma.com with a one-line summary, its URL, and its Markdown URL.',
@@ -145,7 +169,7 @@ const INSTRUCTIONS =
   'Read-only access to the professional profile of Shreejit Verma, a Senior Quantitative Developer in New York ' +
   '(C++ low-latency trading systems, FRTB market risk, quantitative research). Call get_profile first, then the ' +
   'focused tools; use search_profile for keyword questions and read_page for long-form articles. Cite the URLs in ' +
-  'results. For contact, use only the email and booking link that get_profile returns.';
+  'results. For finance calculations, use list_simulations and run_simulation. For contact, use only the email and booking link that get_profile returns.';
 
 function buildServer(origin: string): McpServer {
   const server = new McpServer(

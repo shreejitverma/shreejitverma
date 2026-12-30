@@ -24,6 +24,7 @@ test.describe('Navigation and interactions', () => {
     await menuButton.click();
     await expect(dropdown).not.toHaveClass(/max-h-0/);
     await expect(dropdown.getByRole('link', { name: 'Reading List' })).toBeVisible();
+    await expect(dropdown.getByRole('link', { name: 'Simulations' })).toBeVisible();
     await expect(dropdown.getByRole('link', { name: 'Intelligence Platform' })).toBeVisible();
     await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
     const menuLink = dropdown.locator('a[href="#experience"]').first();
@@ -66,6 +67,7 @@ test.describe('Navigation and interactions', () => {
     test.skip(isMobile, 'desktop nav is hidden on mobile');
     await page.goto('/');
     await expect(page.locator('nav').getByRole('link', { name: 'Open Source', exact: true })).toHaveAttribute('href', '/open-source');
+    await expect(page.locator('nav').getByRole('link', { name: 'Simulations', exact: true })).toHaveAttribute('href', '/simulations');
     await expect(page.locator('nav').getByRole('link', { name: 'Intelligence', exact: true })).toHaveAttribute('href', '/value-investing');
     await expect(page.locator('nav').getByRole('link', { name: 'Reading List', exact: true })).toHaveAttribute('href', '/books');
   });

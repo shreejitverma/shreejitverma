@@ -54,6 +54,7 @@ export const PAGES: { path: string; canonical: string }[] = [
   ...ARTICLES.map(({ path }) => ({ path, canonical: `${SITE}${path}` })),
   { path: '/books', canonical: `${SITE}/books` },
   { path: '/value-investing', canonical: `${SITE}/value-investing` },
+  { path: '/simulations', canonical: `${SITE}/simulations` },
 ];
 
 // Console noise from third-party services that is identifiable by message
