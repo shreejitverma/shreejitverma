@@ -10,7 +10,7 @@ import { defaultsOf, resolveValues } from '@/app/lib/simulations/fields';
 import * as stats from '@/app/lib/simulations/math/stats';
 import { addMonths, amortize, irr, irrAll, payment } from '@/app/lib/simulations/math/finance';
 import { formatValue } from '@/app/lib/simulations/format';
-import { bsm, greeks, impliedVol } from '@/app/lib/simulations/math/options';
+import { bsm, deltaOf, greeks, impliedVol } from '@/app/lib/simulations/math/options';
 import { ols } from '@/app/lib/simulations/math/linalg';
 import { ordinaryTax } from '@/app/lib/simulations/us-tax';
 import type { AnyDefinition, BarChart, BridgeChart, LineChart, Result, ScatterChart } from '@/app/lib/simulations/types';
@@ -38,6 +38,17 @@ const near = (actual: number, expected: number, relative = 1e-6) => expect(Math.
 describe('maths core against SciPy and statsmodels', () => {
   it.each(reference.distributions as [string, number[], number][])('%s(%j)', (name, args, expected) => {
     near((stats as unknown as Record<string, (...a: number[]) => number>)[name](...args), expected, 1e-8);
+  });
+  it('the normal CDF keeps its precision where its two methods meet, at 7', () => {
+    // 0.5 erfc(-x / sqrt(2)) from the C math library.
+    const values: [number, number][] = [[-3, 0.0013498980316300957], [-6.5, 4.016000583859125e-11], [-6.999, 1.2889793090161134e-12], [-7, 1.2798125438858348e-12], [-7.001, 1.27070972204353e-12], [-10, 7.619853024160593e-24], [2.5, 0.9937903346742238]];
+    for (const [x, expected] of values) { near(stats.normCdf(x), expected, 1e-15); expect(Math.abs(stats.normCdf(x) / expected - 1), String(x)).toBeLessThan(1e-8); }
+    expect(stats.normCdf(0)).toBe(0.5);
+    for (const side of [-1, 1]) {
+      const around = Array.from({ length: 401 }, (_, i) => stats.normCdf(side * 7 + (i - 200) * 1e-3));
+      expect(around.every((y, i) => i === 0 || y > around[i - 1]), `increasing at ${side * 7}`).toBe(true);
+    }
+    expect(Math.abs(stats.normCdf(-7 + 1e-12) / stats.normCdf(-7) - 1)).toBeLessThan(1e-8);
   });
   it('OLS matches statsmodels on badly scaled predictors', () => {
     const { y, x1, x2 } = reference.ols;
@@ -134,6 +145,11 @@ describe('options', () => {
       const d = (key: 's' | 't' | 'r' | 'sigma', h: number) => (bsm({ ...x, [key]: x[key] + h })[type] - bsm({ ...x, [key]: x[key] - h })[type]) / (2 * h);
       near(g.delta, d('s', 1e-3), 1e-6); near(g.vega, d('sigma', 1e-5), 1e-6); near(g.rho, d('r', 1e-5), 1e-6); near(g.theta, -d('t', 1e-5), 1e-6);
       near(g.gamma, (bsm({ ...x, s: 100.05 })[type] - 2 * bsm(x)[type] + bsm({ ...x, s: 99.95 })[type]) / 0.0025, 1e-4);
+    }
+  });
+  it('delta alone is the slope of the price', () => {
+    for (const x of [{ s: 100, k: 105, t: 0.4, r: 0.03, sigma: 0.3, q: 0.02 }, { s: 80, k: 100, t: 0.02, r: 0.05, sigma: 0.25 }]) for (const type of ['call', 'put'] as const) {
+      near(deltaOf(x, type), (bsm({ ...x, s: x.s + 1e-3 })[type] - bsm({ ...x, s: x.s - 1e-3 })[type]) / 2e-3, 1e-5);
     }
   });
   it('implied volatility inverts the price and rejects arbitrage', () => {
@@ -380,6 +396,27 @@ describe('banking and corporate finance', () => {
   });
   it('WACC with no debt is the unlevered cost of equity', () => { const w = run('wacc', { leverage: 0 }); near(w.get('wacc'), w.get('ke'), 1e-12); near(w.get('beta'), w.get('asset'), 1e-12); });
   it('Gordon: 2.00 growing at 4%, required 9%, is 41.60; implied growth inverts it', () => { near(run('gordon-growth-model').get('value'), 41.6, 1e-12); near(run('gordon-growth-model', { price: 41.6 }).get('ig'), 0.04, 1e-12); });
+  it('a ratio to a loss is undefined, never better', () => {
+    const value = (r: Result, id: string) => r.metrics.find((x) => x.id === id)!.value;
+    const income = [['Revenue', 187_543, 207_444], ['Cost of goods sold', 136_000, 190_000], ['Operating expenses', 21_932, 30_000], ['Depreciation', 9_000, 9_800], ['Interest', 3_100, 3_000], ['Tax', 6_600, 0]].map(([label, y2, y3]) => ({ label, y2, y3 }));
+    const ratios = run('ratio-analysis', { income }); // EBITDA is 207,444 - 220,000 + 9,800 = -2,756
+    const solvency = ratios.tables!.find((t) => t.title === 'Solvency')!.rows;
+    for (const label of ['Net debt / EBITDA', 'Debt / EBITDA']) expect(solvency.find((row) => row[0] === label)!.slice(2)).toEqual(['-', '-']);
+    // Operating margin fell from 15.8% to -6.1%.
+    expect(ratios.tables!.find((t) => t.title === 'Profitability')!.rows.find((row) => row[0] === 'Operating margin')![3]).toBe('Worsened');
+    const lbo = run('lbo-model', { margin: -6 }); // the margin falls from 20% to -10%
+    expect(value(lbo, 'levN')).toBeNull();
+    expect(lbo.tables!.at(-1)!.rows.at(-1)![9]).toBeNull();
+    expect(value(run('dcf-valuation', { mN: -5 }), 'im')).toBeNull();
+    expect(value(run('dcf-valuation', { m1: -5 }), 'ltm')).toBeNull();
+    expect(value(run('three-statement-model', { gross: -50 }), 'roe')).toBeNull();
+  });
+  it('EVA calls a loss a loss', () => {
+    const loss = run('economic-value-added', { ebit: -100, tax: 25, capital: 2_400, wacc: 9 });
+    near(loss.get('nopat'), -75, 1e-12); near(loss.get('eva'), -75 - 216, 1e-12);
+    expect(loss.verdict!.text).toBe('The business reports a loss of 75 after tax, when it needs a profit of 216 to satisfy its investors.');
+    expect(run('economic-value-added', { ebit: 220, capital: 2_400, wacc: 9 }).verdict!.text).toContain('a profit of 165');
+  });
   it('growth that reaches the required return has no value, never a huge or negative one', () => {
     const sens = (g: number) => run('gordon-growth-model', { d0: 2, ke: 9, g }).metrics.find((x) => x.id === 'sens')!.value;
     for (const g of [8.75, 8.8, 8.95]) expect(sens(g)).toBeNull();

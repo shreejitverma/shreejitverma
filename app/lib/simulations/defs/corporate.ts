@@ -8,7 +8,9 @@ const cashColumns = Object.fromEntries(YEARS.map((y) => [`y${y}`, { label: `Year
 const project = (label: string, cost: number, rate: number, flows: number[], option = 0) =>
   ({ label, cost, rate, ...Object.fromEntries(YEARS.map((y) => [`y${y}`, flows[y - 1] ?? 0])), option }) as { label: string; cost: number; rate: number; option: number } & Record<keyof typeof cashColumns, number>;
 
-const safe = (a: number, b: number) => (b === 0 ? null : a / b);
+// Undefined unless the denominator is positive: a ratio to a loss flips sign and
+// would read as better when it is worse.
+const safe = (a: number, b: number) => (b > 0 ? a / b : null);
 
 export const corporate = [
   define({
@@ -230,7 +232,7 @@ export const corporate = [
         headline: m('roe', 'Return on equity', roe, 'pct'),
         metrics: [m('npm', 'Net profit margin', ni / v.revenue, 'pct'), m('turn', 'Asset turnover', f.turnover, 'x'), m('lev', 'Leverage', f.leverage, 'x'), m('taxb', 'Tax burden', f.tax, 'num', 'Net income / pre-tax income'), m('intb', 'Interest burden', f.interest, 'num', 'Pre-tax income / EBIT'), m('ebitm', 'EBIT margin', f.margin, 'pct'), m('roa', 'Return on assets', ni / assets, 'pct')],
         ...(positive ? { charts: [{ type: 'bridge' as const, title: 'How each driver builds ROE', format: 'pct' as const, steps: [{ label: 'EBIT margin', value: f.margin, total: true }, { label: 'Turnover', value: f.margin * (f.turnover - 1) }, { label: 'Leverage', value: f.margin * f.turnover * (f.leverage - 1) }, { label: 'Interest', value: f.margin * f.turnover * f.leverage * (f.interest! - 1) }, { label: 'Tax', value: f.margin * f.turnover * f.leverage * f.interest! * (f.tax! - 1) }, { label: 'ROE', value: roe, total: true }], note: 'Each step multiplies the running total by the next driver.' }] } : {}),
-        steps: [{ label: 'Three-step', formula: 'Margin × Turnover × Leverage', calc: `${p(ni / v.revenue)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }, { label: 'Five-step', formula: 'Tax × Interest × EBIT margin × Turnover × Leverage', calc: f.tax === null || f.interest === null ? 'Undefined: pre-tax income or EBIT is zero' : `${n(f.tax)} × ${n(f.interest)} × ${p(f.margin)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }],
+        steps: [{ label: 'Three-step', formula: 'Margin × Turnover × Leverage', calc: `${p(ni / v.revenue)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }, { label: 'Five-step', formula: 'Tax × Interest × EBIT margin × Turnover × Leverage', calc: f.tax === null || f.interest === null ? 'Undefined: pre-tax income or EBIT is not above zero' : `${n(f.tax)} × ${n(f.interest)} × ${p(f.margin)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }],
         warnings: positive ? [] : ['With negative profit at any level the burden ratios lose their meaning. Read the margins instead.'],
       };
     },
@@ -265,8 +267,8 @@ export const corporate = [
         const [dso, dio, dpo] = [(avg('rec') / rev) * 365, (avg('inv') / cogs) * 365, purchases > 0 ? (avg('pay') / purchases) * 365 : null];
         const nopat = ebit * (1 - (ebit - int > 0 ? tax / (ebit - int) : 0));
         return {
-          'Profitability|Gross margin|pct|1': (rev - cogs) / rev, 'Profitability|EBITDA margin|pct|1': ebitda / rev, 'Profitability|Operating margin|pct|1': ebit / rev, 'Profitability|Net margin|pct|1': ni / rev, 'Profitability|Return on assets|pct|1': ni / avg('assets'), 'Profitability|Return on equity|pct|1': ni / avg('equity'), 'Profitability|Return on invested capital|pct|1': nopat / (avg('debt') + avg('equity') - avg('cash')),
-          'Liquidity|Current ratio|x|1': safe(b.ca, b.cl), 'Liquidity|Quick ratio|x|1': safe(b.cash + b.rec, b.cl), 'Liquidity|Cash ratio|x|1': safe(b.cash, b.cl), 'Liquidity|Working capital / revenue|pct|0': (b.ca - b.cl) / rev, 'Liquidity|Defensive interval (days)|num2|1': (b.cash + b.rec) / ((cogs + opex - dep) / 365),
+          'Profitability|Gross margin|pct|1': (rev - cogs) / rev, 'Profitability|EBITDA margin|pct|1': ebitda / rev, 'Profitability|Operating margin|pct|1': ebit / rev, 'Profitability|Net margin|pct|1': ni / rev, 'Profitability|Return on assets|pct|1': ni / avg('assets'), 'Profitability|Return on equity|pct|1': ni / avg('equity'), 'Profitability|Return on invested capital|pct|1': safe(nopat, avg('debt') + avg('equity') - avg('cash')),
+          'Liquidity|Current ratio|x|1': safe(b.ca, b.cl), 'Liquidity|Quick ratio|x|1': safe(b.cash + b.rec, b.cl), 'Liquidity|Cash ratio|x|1': safe(b.cash, b.cl), 'Liquidity|Working capital / revenue|pct|0': (b.ca - b.cl) / rev, 'Liquidity|Defensive interval (days)|num2|1': safe(b.cash + b.rec, (cogs + opex - dep) / 365),
           'Solvency|Debt / equity|x|-1': b.debt / b.equity, 'Solvency|Debt / capital|pct|-1': b.debt / (b.debt + b.equity), 'Solvency|Net debt / EBITDA|x|-1': safe(b.debt - b.cash, ebitda), 'Solvency|Debt / EBITDA|x|-1': safe(b.debt, ebitda), 'Solvency|Interest coverage (EBIT)|x|1': safe(ebit, int), 'Solvency|Interest coverage (EBITDA)|x|1': safe(ebitda, int), 'Solvency|Equity multiplier|x|-1': b.assets / b.equity,
           'Activity|Asset turnover|x|1': rev / avg('assets'), 'Activity|Receivables turnover|x|1': safe(rev, avg('rec')), 'Activity|Inventory turnover|x|1': safe(cogs, avg('inv')), 'Activity|Days sales outstanding|num2|-1': dso, 'Activity|Days inventory|num2|-1': dio, 'Activity|Days payables|num2|0': dpo, 'Activity|Cash conversion cycle (days)|num2|-1': dpo === null ? null : dso + dio - dpo, 'Activity|Working capital turnover|x|0': safe(rev, (a.ca - a.cl + b.ca - b.cl) / 2),
           'Coverage|Effective tax rate|pct|0': safe(tax, ebit - int),
@@ -278,11 +280,12 @@ export const corporate = [
       const judged = keys.filter((k) => k.good && now[k.key] !== null && prior[k.key] !== null).length;
       const get = (label: string) => { const k = keys.find((x) => x.label === label)!; return m(label.toLowerCase().replace(/[^a-z]+/g, '-'), label, now[k.key], k.format); };
       const groups = [...new Set(keys.map((k) => k.group))];
+      const margins = keys.filter((k) => k.group === 'Profitability' && prior[k.key] !== null && now[k.key] !== null);
       return {
         headline: get('Return on equity'),
         metrics: [get('Return on invested capital'), get('Operating margin'), get('Current ratio'), get('Net debt / EBITDA'), get('Interest coverage (EBIT)'), get('Cash conversion cycle (days)')],
         verdict: { tone: improved >= judged * 0.6 ? 'good' : improved >= judged * 0.4 ? 'neutral' : 'warn', title: `${improved} of ${judged} ratios improved`, text: 'Counts only ratios where one direction is generally better.' },
-        charts: [{ type: 'bar', title: 'Margins and returns', x: { label: 'Ratio' }, y: { label: 'Percent', format: 'pct' }, categories: keys.filter((k) => k.group === 'Profitability').map((k) => k.label), series: [{ name: 'Last year', values: keys.filter((k) => k.group === 'Profitability').map((k) => prior[k.key]!) }, { name: 'This year', values: keys.filter((k) => k.group === 'Profitability').map((k) => now[k.key]!) }] }],
+        charts: [{ type: 'bar', title: 'Margins and returns', x: { label: 'Ratio' }, y: { label: 'Percent', format: 'pct' }, categories: margins.map((k) => k.label), series: [{ name: 'Last year', values: margins.map((k) => prior[k.key]!) }, { name: 'This year', values: margins.map((k) => now[k.key]!) }] }],
         tables: groups.map((group) => ({ title: group, columns: [{ label: 'Ratio' }, { label: 'Last year' }, { label: 'This year' }, { label: 'Direction' }], rows: keys.filter((k) => k.group === group).map((k) => { const [a, b] = [prior[k.key], now[k.key]]; const show = (x: number | null) => (x === null ? '-' : k.format === 'pct' ? p(x) : k.format === 'x' ? `${n(x, 2)}x` : n(x, 2)); const change = a === null || b === null ? null : Math.sign(b - a); return [k.label, show(a), show(b), change === null ? '-' : change === 0 ? 'Unchanged' : k.good === 0 ? (change > 0 ? 'Higher' : 'Lower') : change === k.good ? 'Improved' : 'Worsened']; }) })),
       };
     },
@@ -379,14 +382,14 @@ export const corporate = [
       return {
         headline: m('eva', 'Economic value added', eva, 'money', undefined, eva >= 0 ? 'good' : 'bad'),
         metrics: [m('nopat', 'NOPAT', nopat, 'money'), m('charge', 'Capital charge', charge, 'money'), m('roic', 'Return on invested capital', roic, 'pct'), m('spread', 'Spread over WACC', roic - w, 'pct'), m('mva', 'Market value added', mva, 'money', `Present value of ${v.years} years of EVA`), m('ev', 'Implied enterprise value', v.capital + mva, 'money')],
-        verdict: { tone: eva >= 0 ? 'good' : 'bad', title: eva >= 0 ? 'Creating value' : 'Destroying value', text: eva >= 0 ? `Each unit of capital earns ${p(roic - w)} more than it costs.` : `The business reports a profit of ${n(nopat, 0)} but needs ${n(charge, 0)} to satisfy its investors.` },
+        verdict: { tone: eva >= 0 ? 'good' : 'bad', title: eva >= 0 ? 'Creating value' : 'Destroying value', text: eva >= 0 ? `Each unit of capital earns ${p(roic - w)} more than it costs.` : nopat < 0 ? `The business reports a loss of ${n(-nopat, 0)} after tax, when it needs a profit of ${n(charge, 0)} to satisfy its investors.` : `The business reports a profit of ${n(nopat, 0)} but needs ${n(charge, 0)} to satisfy its investors.` },
         charts: [{ type: 'bridge', title: 'From EBIT to economic profit', format: 'money0', steps: [{ label: 'EBIT', value: v.ebit, total: true }, { label: 'Taxes', value: -taxes }, { label: 'NOPAT', value: nopat, total: true }, { label: 'Capital charge', value: -charge }, { label: 'EVA', value: eva, total: true }] }],
         steps: [{ label: 'EVA', formula: 'EBIT(1 - t) - WACC × Capital', calc: `${n(nopat, 2)} - ${n(charge, 2)} = ${n(eva, 2)}` }],
       };
     },
     formulas: [{ name: 'EVA', expr: 'NOPAT - WACC × Invested capital' }, { name: 'Enterprise value', expr: 'Capital + Σ EVAₜ/(1 + WACC)ᵗ' }],
     insights: ['EVA discounted at WACC gives exactly the same value as a DCF. It just shows when the value is created.', 'Growing a business whose spread is negative destroys value faster.'],
-    assumptions: ['No accounting adjustments. Practitioners often capitalize R&D and operating leases first.', 'Excess returns stop after the period you set.'],
+    assumptions: ['No accounting adjustments. Practitioners often capitalize R&D and operating leases first.', 'Excess returns stop after the period you set.', 'A loss earns a tax benefit at the tax rate, because the wider group can usually use it.'],
   }),
 
   define({

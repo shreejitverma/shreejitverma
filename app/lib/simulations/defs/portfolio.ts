@@ -3,8 +3,8 @@ import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
 import { dot, invert, matVec, ols } from '../math/linalg';
-import { normalSampler } from '../math/random';
-import { covariance, mean, normCdf, normInv, normPdf, quantileSorted, stdev, tInv } from '../math/stats';
+import { mulberry32, normalSampler } from '../math/random';
+import { covariance, mean, normInv, normPdf, quantileSorted, stdev, tInv } from '../math/stats';
 import { InputError, define } from '../types';
 
 // The efficient frontier checks every subset of assets, so it takes only a few.
@@ -189,6 +189,7 @@ export const portfolio = [
       const steps = Math.min(100, Math.max(12, Math.round(v.t * 52)));
       const dt = v.t / steps;
       const draw = normalSampler(v.seed);
+      const uniform = mulberry32(~v.seed);
       const jm = Math.log(1 + v.size / 100) - (v.jvol / 100) ** 2 / 2;
       // Compensated, so jumps change the shape and not the mean.
       const drift = (Math.log1p(mu) - (sigma * sigma) / 2 - v.jumps * (v.size / 100)) * dt;
@@ -203,7 +204,7 @@ export const portfolio = [
         const path: [number, number][] = [[0, v.s]];
         for (let k = 1; k <= steps; k++) {
           x += drift + vol * draw();
-          if (v.jumps > 0) { const lambda = v.jumps * dt; let u = normCdf(draw()); let count = 0; let prob = Math.exp(-lambda); while (u > prob && count < 50) { u -= prob; count++; prob *= lambda / count; } if (count) x += count * jm + Math.sqrt(count) * (v.jvol / 100) * draw(); }
+          if (v.jumps > 0) { const lambda = v.jumps * dt; let u = uniform(); let count = 0; let prob = Math.exp(-lambda); while (u > prob && count < 50) { u -= prob; count++; prob *= lambda / count; } if (count) x += count * jm + Math.sqrt(count) * (v.jvol / 100) * draw(); }
           const s = Math.exp(x);
           columns[k][i] = s;
           peak = Math.max(peak, s); dd = Math.min(dd, s / peak - 1);
@@ -225,7 +226,7 @@ export const portfolio = [
       return {
         headline: m('median', 'Median outcome', median, 'money'),
         metrics: [m('mean', 'Average outcome', average, 'money', `Theory: ${n(v.s * (1 + mu) ** v.t, 2)}`), m('p5', '5th percentile', low, 'money'), m('p95', '95th percentile', quantileSorted(sorted, 0.95), 'money'), m('loss', 'Chance of ending below the start', final.filter((x) => x < v.s).length / v.paths, 'pct'), m('end', 'Chance of ending at or above target', final.filter((x) => x >= v.target).length / v.paths, 'pct'), m('hit', 'Chance of touching the target on the way', touched / v.paths, 'pct'), m('var', '95% value at risk', v.s - low, 'money'), m('es', '95% expected shortfall', v.s - mean(tail), 'money'), m('dd', 'Average maximum drawdown', drawdown / v.paths, 'pct')],
-        charts: [{ type: 'line', title: 'Range of outcomes over time', x: { label: 'Years', format: 'num2' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'Median', points: bands.map((b, k) => [k * dt, b[2]]) }, { name: '5th percentile', points: bands.map((b, k) => [k * dt, b[0]]) }, { name: '95th percentile', points: bands.map((b, k) => [k * dt, b[4]]) }, ...shown.map((points, i) => ({ name: `Path ${i + 1}`, points, muted: true }))], refs: [{ axis: 'y', value: v.target, label: 'Target' }] }, { type: 'bar', title: 'Distribution of final values', x: { label: 'Final value' }, y: { label: 'Paths', format: 'int' }, categories: hist.centers.map((c) => n(c, c < 10 ? 2 : 0)), series: [{ name: 'Paths', values: hist.counts }], note: 'The top 0.5% of outcomes is left off so the shape stays readable.' }],
+        charts: [{ type: 'line', title: 'Range of outcomes over time', band: ['5th percentile', '95th percentile'], x: { label: 'Years', format: 'num2' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'Median', points: bands.map((b, k) => [k * dt, b[2]]) }, { name: '5th percentile', points: bands.map((b, k) => [k * dt, b[0]]) }, { name: '95th percentile', points: bands.map((b, k) => [k * dt, b[4]]) }, ...shown.map((points, i) => ({ name: `Path ${i + 1}`, points, muted: true }))], refs: [{ axis: 'y', value: v.target, label: 'Target' }] }, { type: 'bar', title: 'Distribution of final values', x: { label: 'Final value' }, y: { label: 'Paths', format: 'int' }, categories: hist.centers.map((c) => n(c, c < 10 ? 2 : 0)), series: [{ name: 'Paths', values: hist.counts }], note: 'The top 0.5% of outcomes is left off so the shape stays readable.' }],
       };
     },
     formulas: [{ name: 'Step', expr: 'S(t+Δt) = S(t) exp[(m - σ²/2)Δt + σ√Δt Z],  m = ln(1 + μ)' }],

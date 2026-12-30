@@ -53,6 +53,10 @@ export interface LineChart {
   refs?: { axis: 'x' | 'y'; value: number; label: string }[];
   // Fills under series[0] between two x values (rejection regions, tails).
   shade?: { from: number; to: number; label: string }[];
+  // Tints series[0] green above zero and red below, and marks where it crosses.
+  zones?: boolean;
+  // Fills between two series, named low then high (a percentile range).
+  band?: [low: string, high: string];
   note?: string;
 }
 

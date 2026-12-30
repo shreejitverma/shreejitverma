@@ -112,6 +112,29 @@ function nearest(points: LineSeries['points'], x: number): [number, number | nul
   return best;
 }
 
+// Where a line crosses zero, by linear interpolation between its points.
+function zeroCrossings(points: LineSeries['points']): number[] {
+  return points.slice(1).flatMap(([x1, y1], i) => {
+    const [x0, y0] = points[i];
+    if (y0 === null || y1 === null) return [];
+    if (y1 === 0) return y0 === 0 ? [] : [x1];
+    return y0 * y1 < 0 ? [x0 + ((x1 - x0) * -y0) / (y1 - y0)] : [];
+  });
+}
+
+// Names beside the line ends, when there is room and the ends sit far enough
+// apart to read. They replace the legend; otherwise the legend stays.
+const END_GAP = 15;
+function endLabels(series: LineSeries[], width: number, y: Scale): { name: string; y: number; color: string }[] {
+  if (width < 640 || series.length < 2 || series.length > 4) return [];
+  const last = Math.max(...series.flatMap((s) => s.points.map((q) => q[0])));
+  const ends = series.map((s, i) => ({ name: s.name, end: s.points.at(-1), color: color(i) }));
+  if (ends.some((e) => !e.end || e.end[1] === null || e.end[0] !== last || e.end[1] < y.lo || e.end[1] > y.hi || textWidth(e.name) > 165)) return [];
+  const placed = ends.map((e) => ({ name: e.name, y: y(e.end![1]!), color: e.color }));
+  const sorted = [...placed].sort((a, b) => a.y - b.y);
+  return sorted.some((e, i) => i > 0 && e.y - sorted[i - 1].y < END_GAP) ? [] : placed;
+}
+
 function LineView({ chart, currency, width, id }: { chart: LineChart; currency: Currency; width: number; id: string }) {
   const [at, setAt] = useState<number | null>(null);
   const main = chart.series.filter((s) => !s.muted);
@@ -131,13 +154,19 @@ function LineView({ chart, currency, width, id }: { chart: LineChart; currency: 
   const [yLo, yHi] = [chart.y.min ?? yt.lo, chart.y.max !== undefined ? Math.min(yt.hi, Math.max(chart.y.max, plotted.ys[0])) : yt.hi];
   const ticks = yt.ticks.filter((t) => t >= yLo - 1e-12 && t <= yHi + 1e-12);
   const left = leftMargin(ticks.map((t) => formatTick(t, chart.y.format, currency, yt.step)));
-  const [top, bottom, right] = [22, HEIGHT - 42, width - 14];
+  const [top, bottom] = [22, HEIGHT - 42];
+  const y = scale(yLo, yHi === yLo ? yLo + 1 : yHi, bottom, top);
+  const ends = endLabels(main, width, y);
+  const right = width - 14 - (ends.length ? Math.max(...ends.map((e) => textWidth(e.name))) : 0);
   const [x0, x1] = plotted.xs[0] === plotted.xs[1] ? [plotted.xs[0] - 1, plotted.xs[1] + 1] : plotted.xs;
   const x = scale(x0, x1, left, right);
-  const y = scale(yLo, yHi === yLo ? yLo + 1 : yHi, bottom, top);
   const xt = niceTicks(x0, x1, Math.max(2, Math.floor((right - left) / 90)));
   const base = Math.min(bottom, Math.max(top, y(Math.max(yLo, Math.min(yHi, 0)))));
   const lead = main[0];
+  const solid = lead.points.filter((q) => q[1] !== null);
+  const tint = chart.zones && solid.length > 1 ? `${linePath(solid, x, y)}L${px(x(solid.at(-1)![0]))} ${px(base)}L${px(x(solid[0][0]))} ${px(base)}Z` : null;
+  const [low, high] = (chart.band ?? []).map((name) => main.find((s) => s.name === name)?.points.filter((q) => q[1] !== null));
+  const range = low?.length && high?.length ? `${linePath(low, x, y)}${linePath([...high].reverse(), x, y).replace('M', 'L')}Z` : null;
   const move = (clientX: number, box: DOMRect) => setAt(nearest(lead.points, x0 + ((clientX - box.left - left) / (right - left)) * (x1 - x0))?.[0] ?? null);
   const onKey = (event: KeyboardEvent) => {
     const i = at === null ? -1 : lead.points.findIndex((q) => q[0] === at);
@@ -153,20 +182,24 @@ function LineView({ chart, currency, width, id }: { chart: LineChart; currency: 
   const xRefs = (chart.refs ?? []).filter((r) => r.axis === 'x' && visible(r.value, x0, x1)).sort((a, b) => a.value - b.value);
   return (
     <>
-      <Legend items={main.map((s, i) => ({ name: s.name, color: color(i), line: true }))} />
+      {ends.length === 0 && <Legend items={main.map((s, i) => ({ name: s.name, color: color(i), line: true }))} />}
       <div className='relative'>
         <svg
           id={id} viewBox={`0 0 ${width} ${HEIGHT}`} width='100%' height={HEIGHT} role='img' tabIndex={0} aria-label={`${chart.title}. ${chart.x.label} against ${chart.y.label}. Use the arrow keys to read values, or open the data table.`}
           className='touch-pan-y rounded outline-offset-4 focus-visible:outline-2 focus-visible:outline-primary'
           onPointerMove={(e: PointerEvent<SVGSVGElement>) => move(e.clientX, e.currentTarget.getBoundingClientRect())} onPointerLeave={() => setAt(null)} onKeyDown={onKey} onBlur={() => setAt(null)}
         >
-          <defs><clipPath id={`${id}-clip`}><rect x={left} y={top - 2} width={Math.max(0, right - left)} height={bottom - top + 4} /></clipPath></defs>
+          <defs><clipPath id={`${id}-clip`}><rect x={left} y={top - 2} width={Math.max(0, right - left)} height={bottom - top + 4} /></clipPath>
+            {chart.zones && <><clipPath id={`${id}-gain`}><rect x={left} y={top} width={Math.max(0, right - left)} height={Math.max(0, base - top)} /></clipPath><clipPath id={`${id}-loss`}><rect x={left} y={base} width={Math.max(0, right - left)} height={Math.max(0, bottom - base)} /></clipPath></>}
+          </defs>
           <YAxis ticks={ticks} step={yt.step} y={y} left={left} right={right} format={chart.y.format} currency={currency} />
           {xt.ticks.filter((t) => visible(t, x0, x1)).map((t) => {
             const text = formatTick(t, chart.x.format, currency, xt.step);
             return <text key={t} x={keepIn(x(t), text, width)} y={bottom + 18} textAnchor='middle' {...label}>{text}</text>;
           })}
           <text x={(left + right) / 2} y={HEIGHT - 5} textAnchor='middle' {...label}>{chart.x.label}</text>
+          {tint && <><path d={tint} fill='var(--good)' fillOpacity={0.16} clipPath={`url(#${id}-gain)`} /><path d={tint} fill='var(--bad)' fillOpacity={0.16} clipPath={`url(#${id}-loss)`} /></>}
+          {range && <path d={range} fill={color(0)} fillOpacity={0.14} clipPath={`url(#${id}-clip)`} />}
           <g clipPath={`url(#${id}-clip)`} fill='none' strokeLinejoin='round' strokeLinecap='round'>
             {(chart.shade ?? []).map((band, i) => {
               const inside = lead.points.filter((q) => q[1] !== null && q[0] >= band.from && q[0] <= band.to);
@@ -193,6 +226,8 @@ function LineView({ chart, currency, width, id }: { chart: LineChart; currency: 
               </g>
             );
           })}
+          {chart.zones && zeroCrossings(lead.points).map((v) => <circle key={v} cx={px(x(v))} cy={px(y(0))} r={4.5} fill='var(--card)' stroke={color(0)} strokeWidth={2} />)}
+          {ends.map((e) => <text key={e.name} x={right + 8} y={px(e.y)} dy='0.32em' {...label}>{e.name}</text>)}
           {at !== null && (
             <g>
               <line x1={px(x(at))} x2={px(x(at))} y1={top} y2={bottom} stroke='var(--viz-axis)' />

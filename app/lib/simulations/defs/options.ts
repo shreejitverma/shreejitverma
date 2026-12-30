@@ -1,7 +1,7 @@
 import { curve, histogram } from './shared';
 import { choice, int, money, num, pct } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
-import { americanPrice, bsm, crr, greeks, impliedVol, type BsmInput, type OptionType } from '../math/options';
+import { americanPrice, bsm, crr, deltaOf, greeks, impliedVol, type BsmInput, type OptionType } from '../math/options';
 import { normalSampler } from '../math/random';
 import { mean, normCdf, quantileSorted, stdev } from '../math/stats';
 import { InputError, define, type Metric, type Result } from '../types';
@@ -35,7 +35,7 @@ function strategy(legs: Leg[], size: number, s0: number, title: string, compareS
   return {
     maxProfit: slope > 0 ? Infinity : Math.max(...values), maxLoss: slope < 0 ? -Infinity : Math.min(...values), breakevens,
     result: {
-      charts: [{ type: 'line', title, x: { label: 'Price at expiry', format: 'money' }, y: { label: 'Profit or loss', format: 'money0' }, series: [{ name: 'Strategy', points: curve(pnl, xs[0], xs.at(-1)!, 241) }, ...(compareStock ? [{ name: 'Stock only', points: xs.map((x): [number, number] => [x, size * (x - s0)]) }] : [])], refs: [{ axis: 'y', value: 0, label: 'Break even' }, { axis: 'x', value: s0, label: 'Spot' }] }],
+      charts: [{ type: 'line', title, zones: true, x: { label: 'Price at expiry', format: 'money' }, y: { label: 'Profit or loss', format: 'money0' }, series: [{ name: 'Strategy', points: curve(pnl, xs[0], xs.at(-1)!, 241) }, ...(compareStock ? [{ name: 'Stock only', points: xs.map((x): [number, number] => [x, size * (x - s0)]) }] : [])], refs: [{ axis: 'y', value: 0, label: 'Break even' }, { axis: 'x', value: s0, label: 'Spot' }] }],
       tables: [{ title: 'Profit at expiry', columns: [{ label: 'Price', format: 'money' }, { label: 'Move', format: 'pct' }, { label: 'Strategy', format: 'money' }, ...(compareStock ? [{ label: 'Stock only', format: 'money' as const }] : [])], rows: table.map((x) => [x, x / s0 - 1, pnl(x), ...(compareStock ? [size * (x - s0)] : [])]) }],
     },
   };
@@ -324,7 +324,7 @@ export const options = [
       const premium = bsm({ s: v.s, k: v.k, t: v.t, r, sigma: iv })[v.type];
       const draw = normalSampler(v.seed);
       const grow = Math.exp(r * dt);
-      const delta = (s: number, left: number) => greeks({ s, k: v.k, t: left, r, sigma: iv }, v.type).delta;
+      const delta = (s: number, left: number) => deltaOf({ s, k: v.k, t: left, r, sigma: iv }, v.type);
       const first: [number, number][] = [];
       const pnls = range(1, v.paths).map((_, path) => {
         let s = v.s;

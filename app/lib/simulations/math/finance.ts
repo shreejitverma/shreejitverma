@@ -82,7 +82,9 @@ export const xnpv = (r: number, flows: readonly DatedFlow[]) =>
   flows.reduce((total, { date, amount }) => total + amount / (1 + r) ** (daysBetween(flows[0].date, date) / 365), 0);
 
 export function xirr(flows: readonly DatedFlow[]): number | null {
-  const roots = findRoots((r) => xnpv(r, flows), RATE_GRID);
+  // Dates become year fractions once, not on every trial rate.
+  const timed = flows.map(({ date, amount }) => ({ amount, t: daysBetween(flows[0].date, date) / 365 }));
+  const roots = findRoots((r) => timed.reduce((total, f) => total + f.amount / (1 + r) ** f.t, 0), RATE_GRID);
   return roots.length ? roots.reduce((best, r) => (Math.abs(r) < Math.abs(best) ? r : best)) : null;
 }
 

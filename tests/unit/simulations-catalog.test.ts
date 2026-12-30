@@ -33,6 +33,7 @@ function problems(result: Result): string[] {
       if (chart.type === 'line') for (const ref of chart.refs ?? []) if (bad(ref.value)) out.push(`${at}: reference ${ref.label} is NaN`);
       if (new Set(series.map((s) => s.name)).size !== series.length) out.push(`${at}: duplicate series names`);
     }
+    if (chart.type === 'line') for (const name of chart.band ?? []) if (!chart.series.some((s) => s.name === name && !s.muted)) out.push(`${at}: band names a missing series, ${name}`);
     if (chart.type === 'bar') for (const s of chart.series) { if (s.values.length !== chart.categories.length) out.push(`${at}: ${s.name} length mismatch`); if (s.values.some((y) => !Number.isFinite(y))) out.push(`${at}: ${s.name} has a non-finite value`); }
     if (chart.type === 'bridge' && chart.steps.some((s) => !Number.isFinite(s.value))) out.push(`${at}: non-finite step`);
     if (chart.type === 'split' && chart.parts.some((s) => !Number.isFinite(s.value) || s.value < 0)) out.push(`${at}: invalid part`);

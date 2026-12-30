@@ -1,7 +1,7 @@
 // Probability distributions, accurate to roughly 1e-12 in the central range.
 // Everything reduces to two special functions, the regularized incomplete
-// gamma and beta, so the normal, t, chi-square, F, Poisson, and binomial CDFs
-// share one tested core. tests/unit/simulations-accuracy.test.ts checks them
+// gamma and beta, so the t, chi-square, F, Poisson, and binomial CDFs share one
+// tested core. The normal CDF has a faster form for its central range. tests/unit/simulations-accuracy.test.ts checks them
 // against SciPy reference values.
 
 const EPS = 1e-15;
@@ -115,8 +115,17 @@ function upperBracket(cdf: (x: number) => number, p: number): number {
 
 export const normPdf = (x: number) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
 
+// Hart's rational approximation (as given by West, 2005) in the central
+// range: the Monte Carlo models call this millions of times. Beyond it, the
+// incomplete gamma keeps full relative precision in the far tail.
 export function normCdf(x: number): number {
-  if (x === 0) return 0.5;
+  const z = Math.abs(x);
+  if (z < 7) {
+    const top = (((((0.0352624965998911 * z + 0.700383064443688) * z + 6.37396220353165) * z + 33.912866078383) * z + 112.079291497871) * z + 221.213596169931) * z + 220.206867912376;
+    const bottom = ((((((0.0883883476483184 * z + 1.75566716318264) * z + 16.064177579207) * z + 86.7807322029461) * z + 296.564248779674) * z + 637.333633378831) * z + 793.826512519948) * z + 440.413735824752;
+    const tail = (Math.exp(-0.5 * z * z) * top) / bottom;
+    return x > 0 ? 1 - tail : tail;
+  }
   const [p, q] = gammaPQ(0.5, 0.5 * x * x);
   return x > 0 ? 0.5 + 0.5 * p : 0.5 * q;
 }

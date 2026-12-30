@@ -329,6 +329,17 @@ test.describe('Running a simulation', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a payoff chart marks its break-even and names its lines where they fit', async ({ page }, info) => {
+    await page.goto('/simulations/covered-call');
+    const figure = page.getByRole('figure').filter({ hasText: 'Covered call at expiry' }).first();
+    const chart = page.getByRole('img', { name: /^Covered call at expiry/ });
+    // A covered call breaks even once: at the stock price less the premium.
+    await expect(chart.locator('circle')).toHaveCount(1);
+    const wide = info.project.name === 'desktop';
+    await expect(chart.getByText('Stock only', { exact: true })).toHaveCount(wide ? 1 : 0);
+    await expect(figure.getByRole('listitem').filter({ hasText: 'Stock only' })).toHaveCount(wide ? 0 : 1);
+  });
+
   test('currency changes the symbol; country tools keep their own', async ({ page }) => {
     await page.goto('/simulations/black-scholes');
     await page.getByRole('combobox', { name: 'Currency' }).selectOption('GBP');

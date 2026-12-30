@@ -3,7 +3,7 @@ import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation, sampleData } fro
 import { choice, int, money, num, pct, rows } from '../fields';
 import { formatValue, linspace, metric as m, n, p, range } from '../format';
 import { invert, matVec, dot, ols } from '../math/linalg';
-import { normalSampler } from '../math/random';
+import { mulberry32, normalSampler } from '../math/random';
 import { binomialCdf, chi2Sf, correlation, mean, normCdf, normInv, normPdf, quantileSorted, stdev, tInv, tPdf } from '../math/stats';
 import { InputError, define, type Tone } from '../types';
 
@@ -258,7 +258,7 @@ export const quant = [
   define({
     slug: 'market-making',
     about: 'Simulates an Avellaneda-Stoikov market maker that skews its quotes to manage inventory, against one that quotes symmetrically around the mid.',
-    inputs: { s: money('Mid price', 100, { min: 0.01 }), sigma: num('Volatility per √day', 2, { min: 0.01, max: 1000, step: 0.1, help: 'In price units, over one session.' }), gamma: num('Risk aversion (γ)', 0.1, { min: 0.0001, max: 10, step: 0.05 }), k: num('Order flow decay (k)', 1.5, { min: 0.01, max: 100, step: 0.1, help: 'How fast fill rates fall as quotes move away from the mid.' }), a: num('Order arrival rate (A)', 140, { min: 1, max: 5000, step: 10, help: 'Market orders per side per session that would hit a quote at the mid.' }), steps: int('Time steps', 200, { min: 50, max: 1000 }), paths: int('Sessions', 500, { min: 50, max: 3000 }), seed: int('Random seed', 4, { max: 1e9 }) },
+    inputs: { s: money('Mid price', 100, { min: 0.01 }), sigma: num('Volatility per √day', 2, { min: 0.01, max: 1000, step: 0.1, help: 'In price units, over one session.' }), gamma: num('Risk aversion (γ)', 0.1, { min: 0.0001, max: 10, step: 0.05 }), k: num('Order flow decay (k)', 1.5, { min: 0.01, max: 100, step: 0.1, help: 'How fast fill rates fall as quotes move away from the mid.' }), a: num('Order arrival rate (A)', 140, { min: 1, max: 5000, step: 10, help: 'Market orders per side per session that would hit a quote at the mid.' }), steps: int('Time steps', 200, { min: 50, max: 500 }), paths: int('Sessions', 500, { min: 50, max: 2000 }), seed: int('Random seed', 4, { max: 1e9 }) },
     presets: [{ name: 'Original paper settings', values: { gamma: 0.1, k: 1.5, a: 140, sigma: 2 } }, { name: 'Nearly risk neutral', values: { gamma: 0.01 } }, { name: 'Very risk averse', values: { gamma: 0.5 } }],
     heavy: true,
     compute: (v) => {
@@ -268,6 +268,7 @@ export const quant = [
       const average = mean(range(0, v.steps - 1).map((i) => spreadAt(1 - i * dt)));
       const run = (skew: boolean, seed: number, record = false) => {
         const draw = normalSampler(seed);
+        const uniform = mulberry32(~seed);
         let [s, q, cash, fills] = [v.s, 0, 0, 0];
         const trace: { t: number; s: number; bid: number; ask: number; q: number; pnl: number }[] = [];
         for (let i = 0; i < v.steps; i++) {
@@ -276,7 +277,7 @@ export const quant = [
           const half = (skew ? spreadAt(left) : average) / 2;
           const [bid, ask] = [r - half, r + half];
           const chance = (d: number) => Math.min(1, v.a * Math.exp(-v.k * Math.max(d, 0)) * dt);
-          const [u1, u2] = [normCdf(draw()), normCdf(draw())];
+          const [u1, u2] = [uniform(), uniform()];
           if (u1 < chance(ask - s)) { q--; cash += ask; fills++; }
           if (u2 < chance(s - bid)) { q++; cash -= bid; fills++; }
           s += v.sigma * Math.sqrt(dt) * draw();

@@ -33,6 +33,12 @@ export function bsm({ s, k, t, r, sigma, q = 0 }: BsmInput) {
   };
 }
 
+// Delta alone, for hedging loops that need nothing else.
+export function deltaOf({ s, k, t, r, sigma, q = 0 }: BsmInput, type: OptionType): number {
+  const d1 = (Math.log(s / k) + (r - q + 0.5 * sigma * sigma) * t) / (sigma * Math.sqrt(t));
+  return Math.exp(-q * t) * (type === 'call' ? normCdf(d1) : -normCdf(-d1));
+}
+
 export interface Greeks {
   delta: number;
   gamma: number;
