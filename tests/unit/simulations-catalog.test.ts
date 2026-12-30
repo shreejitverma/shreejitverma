@@ -3,6 +3,7 @@ import { CATEGORIES, SIMULATIONS, TRACKS, findSimulation, relatedSimulations, se
 import { MODULES } from '@/app/lib/simulations/registry';
 import { defaultsOf, parseNumber, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
 import { InputError, type AnyDefinition, type Result, type Values } from '@/app/lib/simulations/types';
+import { formatValue } from '@/app/lib/simulations/format';
 import { mulberry32 } from '@/app/lib/simulations/math/random';
 import { chartData } from '@/app/simulations/components/Charts';
 import { show } from '@/app/simulations/components/Inputs';
@@ -195,6 +196,9 @@ describe('input parsing', () => {
       expect(back, show(x)).not.toBeNull();
       expect(Math.abs(back! - x), show(x)).toBeLessThanOrEqual(1e-10);
     }
+  });
+  it('prices keep two decimals, and more digits only when small', () => {
+    for (const [x, text] of [[1.0852883, '$1.08529'], [0.0067123, '$0.0067123'], [2, '$2.00'], [52.5, '$52.50'], [6110, '$6,110.00'], [0, '$0.00']] as const) expect(formatValue(x, 'price')).toBe(text);
   });
   it('ignores unknown and inherited keys', () => {
     const d = definitions.get('cagr')!;

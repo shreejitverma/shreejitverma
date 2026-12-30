@@ -37,9 +37,12 @@ export function formatValue(value: number | string | null | undefined, format: F
     formatter(locale, { minimumFractionDigits: min, maximumFractionDigits: digits }).format(settle(value, digits));
   switch (format) {
     case 'money':
-    case 'money0': {
+    case 'money0':
+    case 'price': {
       const digits = format === 'money0' || currency === 'JPY' ? 0 : 2;
-      return formatter(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(settle(value, digits));
+      const size = Math.abs(value);
+      const most = format === 'price' && size > 0 && size < 10 ? Math.min(12, 5 - Math.floor(Math.log10(size))) : digits;
+      return formatter(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: most }).format(settle(value, most));
     }
     case 'pct': return `${formatter(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(settle(value * 100, 2))}%`;
     case 'pct4': return `${formatter(locale, { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(settle(value * 100, 4))}%`;
@@ -69,7 +72,8 @@ export function formatTick(value: number, format: Format, currency: Currency, st
   };
   switch (format) {
     case 'money':
-    case 'money0': {
+    case 'money0':
+    case 'price': {
       const symbol = formatter(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '';
       return `${value < 0 ? '-' : ''}${symbol}${compact(Math.abs(value), step)}`;
     }

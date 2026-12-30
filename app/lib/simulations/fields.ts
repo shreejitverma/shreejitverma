@@ -120,6 +120,8 @@ function checkNumber(raw: unknown, { min, max, integer, label }: { min: number; 
   return { value };
 }
 
+export const checkCell = (raw: unknown, column: { min?: number; max?: number }, label: string) => checkNumber(raw, { min: column.min ?? -LIMIT, max: column.max ?? LIMIT, label });
+
 function parseField(field: Field, raw: unknown): { value?: Value; error?: string } {
   switch (field.kind) {
     case 'number':
@@ -156,7 +158,7 @@ function parseField(field: Field, raw: unknown): { value?: Value; error?: string
           const cell = (row as Record<string, unknown> | null)?.[id];
           const name = `${field.label}, row ${i + 1}, ${column.label}`;
           if (column.type === 'number') {
-            const { value, error } = checkNumber(cell, { min: column.min ?? -LIMIT, max: column.max ?? LIMIT, label: name });
+            const { value, error } = checkCell(cell, column, name);
             if (value === undefined) return { error };
             out[id] = value;
           } else {

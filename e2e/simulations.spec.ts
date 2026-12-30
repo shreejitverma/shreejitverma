@@ -4,6 +4,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { SIMULATIONS } from '../app/lib/simulations/catalog';
 import { SITE, isIgnoredConsoleError } from './helpers';
 
+// Chromium on macOS scrolls the page on End; the caret moves with Cmd+Right.
+const LINE_END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
+
 const headline = (page: Page) => page.getByTestId('headline');
 
 test.describe('Simulations hub', () => {
@@ -75,6 +78,110 @@ test.describe('Running a simulation', () => {
     await page.getByLabel('Target for call value').fill('7,5');
     await expect(page.getByText('Target: use a point for decimals')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Solve' })).toBeDisabled();
+  });
+
+  test('a grouped number can be edited digit by digit', async ({ page }) => {
+    await page.goto('/simulations/mortgage');
+    const price = page.getByRole('textbox', { name: 'Home price' });
+    const before = await headline(page).innerText();
+    await expect(price).toHaveValue('450,000');
+    await expect(price).toBeEnabled();
+    await price.focus();
+    await expect(price).toHaveValue('450000');
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.press('Backspace');
+    await expect(price).toHaveValue('45000');
+    await expect(headline(page)).not.toHaveText(before);
+    await expect(price).toHaveAttribute('aria-invalid', 'false');
+    await page.keyboard.press('0');
+    await expect(headline(page)).toHaveText(before);
+    await page.keyboard.press('ArrowUp');
+    await expect(price).toHaveValue('460000');
+    await page.keyboard.press('ArrowDown');
+    await price.blur();
+    await expect(price).toHaveValue('450,000');
+    // Correct grouping may be typed; a misplaced comma stays as typed.
+    await price.fill('');
+    await page.keyboard.type('4,50,000');
+    await expect(price).toHaveValue('4,50,000');
+    await price.blur();
+    await expect(price).toHaveValue('450,000');
+    await expect(headline(page)).toHaveText(before);
+    await price.fill('450');
+    await expect(headline(page)).not.toHaveText(before);
+    const last = await headline(page).innerText();
+    await page.keyboard.type(',00');
+    await price.blur();
+    await expect(price).toHaveValue('450,00');
+    await expect(page.getByText('Home price: use a point for decimals')).toBeVisible();
+    await expect(headline(page)).toHaveText(last);
+    await page.locator('input[type=range]').first().fill('500001');
+    await expect(price).toHaveValue('500,001');
+    await expect(page.getByText('Home price: use a point for decimals')).toHaveCount(0);
+  });
+
+  test('clicking into a grouped number keeps the caret by the same digit', async ({ page }, info) => {
+    await page.goto('/simulations/mortgage');
+    const price = page.getByRole('textbox', { name: 'Home price' });
+    await expect(price).toBeEnabled();
+    const before = await headline(page).innerText();
+    // The x position just after "450," in the box's own font.
+    const x = await price.evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input);
+      const ruler = document.body.appendChild(document.createElement('span'));
+      Object.assign(ruler.style, { fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, letterSpacing: style.letterSpacing, fontVariantNumeric: style.fontVariantNumeric, position: 'absolute', whiteSpace: 'pre' });
+      ruler.textContent = '450,';
+      const width = ruler.getBoundingClientRect().width;
+      ruler.remove();
+      return parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth) + width;
+    });
+    if (info.project.name === 'mobile') await price.tap({ position: { x, y: 20 } });
+    else await price.click({ position: { x, y: 20 } });
+    await expect(price).toHaveValue('450000');
+    expect(await price.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([3, 3]);
+    await expect(headline(page)).toHaveText(before);
+  });
+
+  test('table cells and the goal seek target can be edited digit by digit', async ({ page }) => {
+    await page.goto('/simulations/capital-budgeting');
+    const cell = page.getByRole('row').getByRole('textbox', { name: /row 1, Cost$/ });
+    const grouped = await cell.inputValue();
+    expect(grouped).toMatch(/^\d{1,3}(,\d{3})+$/);
+    const plain = grouped.replaceAll(',', '');
+    await expect(cell).toBeEnabled();
+    await cell.focus();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.press('Backspace');
+    await expect(cell).toHaveValue(plain.slice(0, -1));
+    await expect(page.getByText('use a point for decimals')).toHaveCount(0);
+    await page.keyboard.press(plain.at(-1)!);
+    await cell.blur();
+    await expect(cell).toHaveValue(grouped);
+
+    await page.goto('/simulations/mortgage');
+    await page.getByRole('tab', { name: 'Goal seek' }).click();
+    const target = page.getByLabel('Target for monthly housing payment');
+    await target.fill('4000');
+    await target.blur();
+    await expect(target).toHaveValue('4,000');
+    await target.focus();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.press('Backspace');
+    await expect(target).toHaveValue('400');
+    await page.keyboard.press('0');
+    await expect(page.getByRole('button', { name: 'Solve' })).toBeEnabled();
+  });
+
+  test('an exchange rate keeps its digits in the analysis panel', async ({ page }) => {
+    await page.goto('/simulations/forward-futures-pricing');
+    await page.getByRole('button', { name: 'Euro FX' }).click();
+    await page.getByLabel('Input to change').selectOption({ label: 'Spot price' });
+    await expect(page.getByRole('tabpanel').getByText('Now: $1.085', { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Goal seek' }).click();
+    await page.getByLabel('Target for fair futures price').fill('1.0951');
+    await page.getByRole('button', { name: 'Solve' }).click();
+    // 1.0951 e^(-(4.2% - 2.4%) / 2) = 1.085288
+    await expect(page.getByRole('tabpanel')).toContainText('$1.08529');
   });
 
   test('inputs that conflict get a plain message', async ({ page }) => {

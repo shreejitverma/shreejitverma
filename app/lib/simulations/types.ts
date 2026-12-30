@@ -11,6 +11,7 @@ export type Region = 'global' | 'us' | 'in';
 export type Format =
   | 'money' // 2 decimals
   | 'money0' // whole units
+  | 'price' // money, but 6 significant digits below 10, where it may be an exchange rate
   | 'pct' // 2 decimals
   | 'pct4'
   | 'num' // up to 4 decimals

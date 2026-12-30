@@ -9,10 +9,10 @@ import { COMMA_HELP, parseNumber, type NumberField } from '@/app/lib/simulations
 import { formatValue, type Currency } from '@/app/lib/simulations/format';
 import type { AnyDefinition, Chart, Format, Metric, Result, Values } from '@/app/lib/simulations/types';
 import { ChartCard } from './Charts';
-import { control, show } from './Inputs';
+import { NumberBox, control, show } from './Inputs';
 
-const AXIS: Partial<Record<NumberField['unit'], Format>> = { money: 'money' };
-const showInput = (field: NumberField, x: number, currency: Currency) => (field.unit === 'money' ? formatValue(x, 'money', currency) : `${show(Number(x.toPrecision(6)))}${field.unit === 'percent' ? '%' : field.unit === 'bps' ? ' bp' : field.unit === 'x' ? 'x' : ''}`);
+const AXIS: Partial<Record<NumberField['unit'], Format>> = { money: 'price' };
+const showInput = (field: NumberField, x: number, currency: Currency) => (field.unit === 'money' ? formatValue(x, 'price', currency) : `${show(Number(x.toPrecision(6)))}${field.unit === 'percent' ? '%' : field.unit === 'bps' ? ' bp' : field.unit === 'x' ? 'x' : ''}`);
 // Lowercases a label for the middle of a sentence, leaving EBITDA and FX alone.
 const inline = (label: string) => (/^[A-Z][a-z\s-]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 const isRate = (format: Format) => format === 'pct' || format === 'pct4';
@@ -120,7 +120,7 @@ function GoalSeek({ definition, values, metric, input, currency, onApply }: { de
     <form onSubmit={(e) => { e.preventDefault(); solve(); }}>
       <div className='flex flex-wrap items-end gap-3'>
         <label className='grid min-w-40 flex-1 gap-1 text-xs font-medium text-muted-foreground'>Target for {inline(metric.label)}{rate ? ' (%)' : ''}
-          <input type='text' inputMode='decimal' value={text} onChange={(e) => { setText(e.target.value); setSolved(null); }} aria-invalid={target === null} className={`${control} h-10 px-3 tabular-nums`} />
+          <NumberBox text={text} number={target} onText={(next) => { setText(next); setSolved(null); }} aria-invalid={target === null} className={`${control} h-10 px-3 tabular-nums`} />
         </label>
         <button type='submit' disabled={target === null} className='inline-flex h-10 items-center gap-2 rounded bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50'><Crosshair className='h-4 w-4' aria-hidden='true' /> Solve</button>
       </div>

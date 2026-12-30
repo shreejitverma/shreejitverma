@@ -1,9 +1,10 @@
 'use client';
 
-import { useId, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { CURRENCIES, type Currency } from '@/app/lib/simulations/format';
-import { parseNumber, type ChoiceField, type CsvField, type Field, type NumberField, type RowValue, type RowsField } from '@/app/lib/simulations/fields';
+import { checkCell, parseNumber, type ChoiceField, type CsvField, type Field, type NumberField, type RowValue, type RowsField } from '@/app/lib/simulations/fields';
 import type { Value } from '@/app/lib/simulations/types';
 
 export const control = 'w-full rounded-lg border border-border bg-background text-sm text-foreground outline-none transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30';
@@ -12,7 +13,39 @@ const symbol = (currency: Currency) => new Intl.NumberFormat(CURRENCIES[currency
 const SUFFIX: Partial<Record<NumberField['unit'], string>> = { percent: '%', years: 'years', months: 'months', days: 'days', x: 'x', bps: 'bp', shares: 'shares' };
 
 const tidy = (x: number) => Number(x.toPrecision(12));
-export const show = (x: number) => (Math.abs(x) >= 1e15 ? String(x) : tidy(x).toLocaleString('en-US', { maximumFractionDigits: 10 }));
+export const show = (x: number) => (Math.abs(x) >= 1e15 ? String(x) : tidy(x).toLocaleString('en-US', { maximumFractionDigits: 20 }));
+
+// The one text box for numbers. It shows 450,000 at rest and 450000 while
+// focused, because the parser refuses the misplaced comma that editing one
+// digit of grouped text would leave. `number` is the last valid value; `text`
+// is what was typed, shown untouched while it is invalid or being edited.
+export function NumberBox({ text, number, onText, onKeyDown, ...props }: { text?: string; number: number | null; onText: (text: string) => void } & Omit<ComponentProps<'input'>, 'value' | 'onChange'>) {
+  const [mode, setMode] = useState<'rest' | 'focused' | 'edited'>('rest');
+  const pressed = useRef(false);
+  const valid = number !== null && (text === undefined || parseNumber(text) === number);
+  const value = !valid ? text ?? '' : mode === 'rest' ? show(number) : mode === 'edited' && text !== undefined ? text : String(number);
+  // Removes the commas and keeps the caret or selection on the same digits.
+  const ungroup = (input: HTMLInputElement) => {
+    if (mode !== 'rest') return;
+    const before = input.value;
+    const [start, end] = [input.selectionStart, input.selectionEnd].map((at) => before.slice(0, at ?? before.length).replaceAll(',', '').length);
+    flushSync(() => setMode('focused'));
+    if (input.value !== before) input.setSelectionRange(start, end);
+  };
+  return (
+    <input
+      {...props} type='text' inputMode='decimal' autoComplete='off' value={value}
+      onChange={(e) => { setMode('edited'); onText(e.target.value); }}
+      // The browser may set the selection after the focus event: at once when a
+      // script calls select(), and by the click when the box was pressed.
+      onPointerDown={() => { pressed.current = true; }}
+      onFocus={(e) => { const input = e.currentTarget; if (!pressed.current) queueMicrotask(() => { if (document.activeElement === input) ungroup(input); }); }}
+      onClick={(e) => { pressed.current = false; ungroup(e.currentTarget); }}
+      onKeyDown={(e) => { ungroup(e.currentTarget); onKeyDown?.(e); }}
+      onBlur={() => { pressed.current = false; setMode('rest'); }}
+    />
+  );
+}
 
 // A slider span that suits the value: the full range when it is short, else
 // zero to three times the default.
@@ -46,7 +79,7 @@ function NumberControl({ id, field, value, text, error, currency, onChange }: Co
     if (!sign) return;
     event.preventDefault();
     const next = tidy((parseNumber(text) ?? now) + sign * field.step * (event.shiftKey ? 10 : 1));
-    onChange(show(Math.min(field.max, Math.max(field.min, next))));
+    onChange(String(Math.min(field.max, Math.max(field.min, next))));
   };
   const prefix = field.unit === 'money' ? symbol(currency) : null;
   const suffix = SUFFIX[field.unit];
@@ -54,15 +87,15 @@ function NumberControl({ id, field, value, text, error, currency, onChange }: Co
     <Shell id={id} label={field.label} help={field.help} error={error}>
       <div className='relative'>
         {prefix && <span className='pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground' aria-hidden='true'>{prefix}</span>}
-        <input
-          id={id} type='text' inputMode='decimal' autoComplete='off' value={text ?? show(now)} onChange={(e) => onChange(e.target.value)} onKeyDown={nudge}
+        <NumberBox
+          id={id} text={text} number={now} onText={onChange} onKeyDown={nudge}
           aria-invalid={Boolean(error)} aria-describedby={described(id, field.help, error)}
           className={`${control} h-10 tabular-nums ${prefix ? 'pl-7' : 'pl-3'} ${suffix ? 'pr-16' : 'pr-3'} ${error ? 'border-bad' : ''}`}
         />
         {suffix && <span className='pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground' aria-hidden='true'>{suffix}</span>}
       </div>
       {/* The text box is the accessible control; the slider is a pointer shortcut for it. */}
-      <input type='range' tabIndex={-1} aria-hidden='true' min={lo} max={hi} step={step} value={now} onChange={(e) => onChange(show(Number(e.target.value)))} className='mt-2 block h-4 w-full cursor-pointer accent-primary' />
+      <input type='range' tabIndex={-1} aria-hidden='true' min={lo} max={hi} step={step} value={now} onChange={(e) => onChange(String(tidy(Number(e.target.value))))} className='mt-2 block h-4 w-full cursor-pointer accent-primary' />
     </Shell>
   );
 }
@@ -133,11 +166,15 @@ function RowsControl({ id, field, value, text, error, onChange }: ControlProps<R
                 <th scope='row' className='px-2 text-center font-normal tabular-nums text-muted-foreground'>{i + 1}</th>
                 {columns.map(([key, c]) => (
                   <td key={key} className='p-1'>
-                    {fixed && c.type === 'text' ? <span className='block min-w-36 px-1.5 text-foreground'>{String(row[key])}</span> : (
+                    {fixed && c.type === 'text' ? <span className='block min-w-36 px-1.5 text-foreground'>{String(row[key])}</span> : c.type === 'number' ? (
+                      <NumberBox
+                        aria-label={`${field.label}, row ${i + 1}, ${c.label}`} text={typeof row[key] === 'string' ? row[key] : undefined} number={checkCell(row[key], c, c.label).value ?? null} onText={(text) => set(i, key, text)}
+                        className={`${control} h-8 min-w-20 px-1.5 text-xs tabular-nums`}
+                      />
+                    ) : (
                       <input
-                        type={c.type === 'date' ? 'date' : 'text'} inputMode={c.type === 'number' ? 'decimal' : undefined} autoComplete='off' aria-label={`${field.label}, row ${i + 1}, ${c.label}`}
-                        value={typeof row[key] === 'number' ? show(row[key]) : row[key]} onChange={(e) => set(i, key, e.target.value)}
-                        className={`${control} h-8 px-1.5 text-xs ${c.type === 'number' ? 'min-w-20 tabular-nums' : 'min-w-28'}`}
+                        type={c.type} autoComplete='off' aria-label={`${field.label}, row ${i + 1}, ${c.label}`} value={row[key]} onChange={(e) => set(i, key, e.target.value)}
+                        className={`${control} h-8 min-w-28 px-1.5 text-xs`}
                       />
                     )}
                   </td>
