@@ -139,10 +139,10 @@ export const rates = [
         table.push([t, c * 2, d, 2 * (d ** (-1 / i) - 1), 2 * (df[i - 1] / d - 1)]);
         df.push(d);
       }
-      const row = (t: number) => table[Math.min(table.length, Math.max(1, Math.round(t * 2))) - 1];
       const last = table.at(-1)!;
-      const slope = points.length > 1 ? (zeroAt(points, 10) - zeroAt(points, 2)) * 1e4 : null;
-      const f5y5y = count >= 20 ? 2 * ((row(5)[2] / row(10)[2]) ** (1 / 10) - 1) : null;
+      const spans = (from: number, to: number) => points[0].t <= from && points.at(-1)!.t >= to;
+      const slope = spans(2, 10) ? (zeroAt(points, 10) - zeroAt(points, 2)) * 1e4 : null;
+      const f5y5y = spans(5, 10) ? 2 * ((df[10] / df[20]) ** (1 / 10) - 1) : null;
       const negative = table.some((r) => r[4] < 0);
       return {
         headline: m('z', `${last[0]}-year zero rate`, last[3], 'pct4', 'Semiannual compounding'),

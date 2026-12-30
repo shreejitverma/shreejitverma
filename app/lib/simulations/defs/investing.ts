@@ -255,12 +255,14 @@ export const investing = [
       const gross = Math.max(0, v.spend - v.other) / (1 - v.tax / 100);
       const run = (shock: (year: number) => number) => {
         let x = v.saved;
-        const out = [x];
-        for (let y = 0; y < work; y++) { x = Math.max(0, (x + v.add * (1 + v.growth / 100) ** y) * (1 + v.pre / 100) * shock(y)); out.push(x); }
-        for (let y = 0; y < rest; y++) { x = Math.max(0, (x - gross * inf ** (work + y)) * (1 + v.post / 100) * shock(work + y)); out.push(x); }
-        return out;
+        const path = [x];
+        // The age at the first withdrawal the balance cannot fully fund.
+        let dry: number | null = null;
+        for (let y = 0; y < work; y++) { x = Math.max(0, (x + v.add * (1 + v.growth / 100) ** y) * (1 + v.pre / 100) * shock(y)); path.push(x); }
+        for (let y = 0; y < rest; y++) { const bill = gross * inf ** (work + y); if (dry === null && x < bill * (1 - 1e-9)) dry = v.retire + y; x = Math.max(0, (x - bill) * (1 + v.post / 100) * shock(work + y)); path.push(x); }
+        return { path, dry };
       };
-      const base = run(() => 1);
+      const { path: base, dry } = run(() => 1);
       const nest = base[work];
       const real = (1 + v.post / 100) / inf - 1;
       const factor = annuityPv(real, rest) * (1 + real);
@@ -270,15 +272,14 @@ export const investing = [
       const s = v.vol / 100;
       const runs = 1000;
       const all = range(1, runs).map(() => run(() => Math.exp(s * draw() - (s * s) / 2)));
-      const ok = all.filter((path) => path.at(-1)! > 0).length / runs;
-      const band = (q: number) => base.map((_, i): [number, number] => { const list = all.map((path) => path[i]).sort((a, b) => a - b); return [v.age + i, list[Math.floor(q * (runs - 1))]]; });
+      const ok = all.filter((x) => x.dry === null).length / runs;
+      const band = (q: number) => base.map((_, i): [number, number] => { const list = all.map((x) => x.path[i]).sort((a, b) => a - b); return [v.age + i, list[Math.floor(q * (runs - 1))]]; });
       const ages = base.map((_, i) => v.age + i);
-      const dry = base.findIndex((x, i) => i > work && x <= 0);
       const extra = need > nest ? (need - nest) / range(0, work - 1).reduce((t, y) => t + (1 + v.growth / 100) ** y * (1 + v.pre / 100) ** (work - y), 0) : 0;
       return {
         headline: m('ok', 'Chance the money lasts', ok, 'pct', `${n(runs)} random histories`, ok >= 0.8 ? 'good' : ok >= 0.6 ? 'warn' : 'bad'),
-        metrics: [m('income', 'Yearly spending the plan supports', income, 'money0', 'Today’s money, after tax, at average returns'), m('nest', 'Savings at retirement', nest, 'money0'), m('nestr', 'In today’s money', nest / inf ** work, 'money0'), m('rate', 'First-year withdrawal rate', nest > 0 ? (gross * inf ** work) / nest : null, 'pct', 'The familiar rule of thumb is 4%'), m('need', 'Savings needed for your target', need, 'money0'), m('extra', 'Extra to save this year', extra, 'money0', 'Growing with your raises'), m('dry', 'Runs out at average returns', dry > 0 ? `Age ${v.age + dry}` : 'Does not run out', 'num', undefined, dry > 0 ? 'bad' : 'good')],
-        verdict: ok >= 0.8 ? { tone: 'good', title: 'On track', text: 'The plan survives most market histories. Very high odds can mean you are saving more than you need.' } : Math.round(extra) === 0 ? { tone: 'warn', title: 'Works on average, with little margin', text: `At average returns the money lasts, but it runs out in ${p(1 - ok, 1)} of the random histories. Saving more, retiring later, or spending less adds margin.` } : { tone: 'warn', title: 'Needs work', text: `Saving ${n(extra, 0)} more a year, working longer, or spending less would each help. Working two more years usually helps most.` },
+        metrics: [m('income', 'Yearly spending the plan supports', income, 'money0', 'Today’s money, after tax, at average returns'), m('nest', 'Savings at retirement', nest, 'money0'), m('nestr', 'In today’s money', nest / inf ** work, 'money0'), m('rate', 'First-year withdrawal rate', nest > 0 ? (gross * inf ** work) / nest : null, 'pct', 'The familiar rule of thumb is 4%'), m('need', 'Savings needed for your target', need, 'money0'), m('extra', 'Extra to save this year', extra, 'money0', 'Growing with your raises'), m('dry', 'Runs out at average returns', dry === null ? 'Does not run out' : `Age ${dry}`, 'num', undefined, dry === null ? 'good' : 'bad')],
+        verdict: ok >= 0.8 ? { tone: 'good', title: 'On track', text: 'The plan survives most market histories. Very high odds can mean you are saving more than you need.' } : dry === null ? { tone: 'warn', title: 'Works on average, with little margin', text: `At average returns the money lasts, but it runs out in ${p(1 - ok, 1)} of the random histories. Saving more, retiring later, or spending less adds margin.` } : { tone: 'warn', title: 'Needs work', text: `Saving ${n(Math.max(1, extra), 0)} more a year, working longer, or spending less would each help. Working two more years usually helps most.` },
         charts: [{ type: 'line', title: 'Savings by age', x: { label: 'Age', format: 'int' }, y: { label: 'Savings', format: 'money0', zero: true }, series: [{ name: 'Median', points: band(0.5) }, { name: 'Poor markets (1 in 10)', points: band(0.1) }, { name: 'Strong markets (1 in 10)', points: band(0.9) }], refs: [{ axis: 'x', value: v.retire, label: 'Retire' }] }],
         tables: [{ title: 'Year by year at average returns', columns: [{ label: 'Age', format: 'int' }, { label: 'Savings', format: 'money0' }, { label: 'In today’s money', format: 'money0' }], rows: ages.map((a, i) => [a, base[i], base[i] / inf ** i]) }],
       };

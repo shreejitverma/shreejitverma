@@ -85,6 +85,22 @@ describe('time value of money', () => {
     expect(plan.verdict!.text).toContain(`${((1 - plan.get('ok')) * 100).toFixed(1)}%`);
     expect(run('retirement-income', { age: 50, saved: 60_000, add: 30_000 }).verdict!.text).toMatch(/^Saving [1-9]/);
   });
+  it('a plan with nothing to pay for cannot run out', () => {
+    const plan = run('retirement-income', { saved: 0, add: 0, spend: 28_000, other: 28_000 });
+    expect(plan.get('ok')).toBe(1);
+    expect(plan.metrics.find((x) => x.id === 'dry')!.value).toBe('Does not run out');
+    expect(plan.verdict!.tone).toBe('good');
+    expect(run('college-savings-529', { cost: 0, balance: 0, monthly: 0 }).get('cover')).toBe(1);
+  });
+  it('100,000 pays 10,000 a year for exactly ten years when nothing grows', () => {
+    const flat = { age: 64, retire: 65, saved: 100_000, add: 0, spend: 10_000, other: 0, pre: 0, post: 0, vol: 0, inflation: 0, tax: 0 };
+    const dry = (r: Result) => r.metrics.find((x) => x.id === 'dry')!.value;
+    const enough = run('retirement-income', { ...flat, until: 75 });
+    expect([enough.get('ok'), dry(enough)]).toEqual([1, 'Does not run out']);
+    const short = run('retirement-income', { ...flat, until: 76 });
+    expect([short.get('ok'), dry(short)]).toEqual([0, 'Age 75']);
+    expect(short.verdict!.text).toMatch(/^Saving 10,000 more/);
+  });
   it('a pause the old payment cannot recover from has no cost bar', () => {
     // At 2% a month over 120 months the payment covers the interest only while
     // 1.02^k is below 1 / (1 - 1.02^-120) = 1.102, which holds up to k = 4.
@@ -165,6 +181,15 @@ describe('rates and credit', () => {
   it('a flat par curve bootstraps to flat zeros', () => {
     const c = run('yield-curve-bootstrap', { par: [{ t: 0.5, rate: 4 }, { t: 30, rate: 4 }] });
     near(c.get('z'), 0.04, 1e-10); near(c.get('df'), 1.02 ** -60, 1e-10); near(c.get('fwd'), 0.04, 1e-10);
+  });
+  it('2s10s and 5y5y need a curve that reaches both maturities', () => {
+    const value = (r: Result, id: string) => r.metrics.find((x) => x.id === id)!.value;
+    const curve = (...points: [number, number][]) => run('yield-curve-bootstrap', { par: points.map(([t, rate]) => ({ t, rate })) });
+    near(curve([2, 3.7], [10, 4.2]).get('slope'), 50, 1e-9); // 4.20% less 3.70%
+    const short = curve([0.5, 3.95], [2, 3.7], [5, 3.85]);
+    expect([value(short, 'slope'), value(short, 'fwd')]).toEqual([null, null]);
+    const late = curve([7, 4], [30, 4.8]);
+    expect([value(late, 'slope'), value(late, 'fwd')]).toEqual([null, null]);
   });
   it('a swap struck at the par rate is worth zero, and pay mirrors receive', () => {
     const par = run('interest-rate-swap').get('par');
@@ -334,6 +359,16 @@ describe('banking and corporate finance', () => {
   it('MACRS tables and every book method recover the cost', () => {
     for (const cls of ['3', '5', '7', '15']) near(run('depreciation', { method: 'macrs', cls }).get('total'), 250_000, 1e-9);
     for (const method of ['sl', 'ddb', 'syd', 'uop']) near(run('depreciation', { method }).get('total'), 225_000, 1e-9);
+  });
+  it('MACRS ignores salvage, and is compared with book methods only when they are defined', () => {
+    for (const salvage of [20_000, 25_000]) {
+      const r = run('depreciation', { method: 'macrs', cls: '7', cost: 20_000, salvage });
+      near(r.get('first'), 2_858, 1e-12); // 14.29% in IRS Publication 946, table A-1
+      near(r.get('total'), 20_000, 1e-9);
+      expect(r.metrics.find((x) => x.id === 'vs')!.value).toBeNull();
+      expect((r.charts![0] as LineChart).series.map((s) => s.name)).toEqual(['MACRS 7-year']);
+    }
+    expect((run('depreciation', { method: 'macrs', cls: '7' }).charts![0] as LineChart).series).toHaveLength(4);
   });
   it('HHI uses the 2023 thresholds', () => { const h = run('market-concentration-hhi', { firms: [32, 27, 23, 18].map((share, i) => ({ name: String(i), share })), a: 3, b: 4 }); expect(h.get('pre')).toBe(2606); expect(h.get('delta')).toBe(828); expect(h.verdict!.tone).toBe('bad'); });
 });

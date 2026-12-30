@@ -183,7 +183,7 @@ export const regional = [
       const spend = costs.map((c, k) => { const open = x; const use = Math.min(x, c); x = (x - use) * (1 + v.ret / 100); return [v.start + k, c, open, use, c - use]; });
       const gap = spend.reduce((t, s) => t + (s[4] as number), 0);
       return {
-        headline: m('cover', 'Share of cost covered', Math.min(1, have / need), 'pct', undefined, have >= need ? 'good' : have >= need * 0.6 ? 'warn' : 'bad'),
+        headline: m('cover', 'Share of cost covered', need > 0 ? Math.min(1, have / need) : 1, 'pct', undefined, have >= need ? 'good' : have >= need * 0.6 ? 'warn' : 'bad'),
         metrics: [m('have', `Saved by age ${v.start}`, have, 'money0'), m('need', 'Needed by then', need, 'money0'), m('total', 'Total future cost', costs.reduce((a, b) => a + b, 0), 'money0'), m('month', 'Monthly saving to cover it all', required, 'money0'), m('gap', 'Shortfall during college', gap, 'money0'), m('fed', 'Tax avoided on growth', (gain * v.tax) / 100, 'money0', 'Against a taxable account'), m('state', 'State tax saved over the years', deduct * wait, 'money0')],
         charts: [{ type: 'line', title: 'Savings and what is needed', x: { label: 'Child’s age', format: 'int' }, y: { label: 'Balance', format: 'money0', zero: true }, series: [{ name: 'Your plan', points: pot.map((y, i) => [v.age + i, y]) }, { name: 'To cover it all', points: build(required).map((y, i) => [v.age + i, y]) }] }],
         tables: [{ title: 'College years', columns: [{ label: 'Age', format: 'int' }, { label: 'Cost', format: 'money0' }, { label: 'Balance', format: 'money0' }, { label: 'Paid from the plan', format: 'money0' }, { label: 'Shortfall', format: 'money0' }], rows: spend }],
