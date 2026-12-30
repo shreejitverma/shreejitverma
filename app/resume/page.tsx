@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { Download, Mail, Github, Linkedin, Globe } from 'lucide-react';
 import { profilePageGraph } from '../lib/structured-data';
 import SiteNav from '../components/SiteNav';

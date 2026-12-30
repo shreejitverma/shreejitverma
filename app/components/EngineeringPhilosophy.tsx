@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { Activity, Cpu, Layers, Shield, Target, Zap } from 'lucide-react';
 import type { ReactNode } from 'react';
 

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { notFound } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Github } from 'lucide-react';
 import SiteNav from '@/app/components/SiteNav';

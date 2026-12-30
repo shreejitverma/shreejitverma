@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import ArticleLayout from '@/app/components/ArticleLayout';
 import { SITE_URL } from '@/app/lib/profile';
 import { articleCardImage, socialMetadata } from '@/app/lib/seo';

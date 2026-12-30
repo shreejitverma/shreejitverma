@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { Github, Linkedin, Book, Filter, GraduationCap, Calendar } from 'lucide-react';
 import BookCard from './components/BookCard';
 import SearchInput from './components/SearchInput';

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { ArrowRight, GitFork, Github, Star } from 'lucide-react';
 import { formatCount } from '@/app/lib/github';
 import { kbPath, repoUrl, type KnowledgeBase, type RepoStats } from '@/app/lib/open-source';
