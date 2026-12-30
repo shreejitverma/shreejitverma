@@ -5,7 +5,9 @@
 
 import type { MetadataRoute } from 'next';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, kbPath } from '../open-source';
-import { SIMULATIONS, SIMULATIONS_PATH, simulationPath } from '../simulations/catalog';
+import { PUBLISHED, SIMULATIONS, SIMULATIONS_PATH, simulationPath, topicPath, updatedOn } from '../simulations/catalog';
+import { searchTitle } from '../simulations/seo';
+import { TOPICS, TOPIC_IDS } from '../simulations/topics';
 import { ARTICLES, articleUrl } from '../writing';
 
 export interface SitePage {
@@ -14,8 +16,8 @@ export interface SitePage {
   summary: string; // one line, shown in llms.txt and agent tool output
   changeFrequency: NonNullable<MetadataRoute.Sitemap[number]['changeFrequency']>;
   priority: number;
-  published?: string; // YYYY-MM-DD or ISO datetime; article pages only
-  updated?: string; // same format; when an article was last revised
+  published?: string; // YYYY-MM-DD or ISO datetime; pages with a real date only
+  updated?: string; // same format; when the page was last revised
 }
 
 export const SITE_PAGES: SitePage[] = [
@@ -93,17 +95,29 @@ export const SITE_PAGES: SitePage[] = [
   },
 ];
 
-// One page per simulation. Kept apart from SITE_PAGES because that list is
+// The topic pages, then one page per simulation. Kept apart from SITE_PAGES because that list is
 // inlined into every page (WebMCP) and rendered whole for /llms-full.txt, and
 // a hundred tool pages would swamp both. They are in the sitemap and
 // llms.txt, and every one has a Markdown version.
-export const SIMULATION_PAGES: SitePage[] = SIMULATIONS.map((entry) => ({
-  path: simulationPath(entry.slug),
-  title: `${entry.title} simulator`,
-  summary: entry.summary,
-  changeFrequency: 'monthly',
-  priority: 0.7,
-}));
+export const SIMULATION_PAGES: SitePage[] = [
+  ...TOPIC_IDS.map((id): SitePage => ({
+    path: topicPath(id),
+    title: TOPICS[id].heading,
+    summary: TOPICS[id].description,
+    changeFrequency: 'monthly',
+    priority: 0.8,
+    published: PUBLISHED,
+  })),
+  ...SIMULATIONS.map((entry): SitePage => ({
+    path: simulationPath(entry.slug),
+    title: searchTitle(entry.slug),
+    summary: entry.summary,
+    changeFrequency: 'monthly',
+    priority: 0.7,
+    published: PUBLISHED,
+    updated: updatedOn(entry.slug),
+  })),
+];
 
 export function findPage(path: string): SitePage | undefined {
   return SITE_PAGES.find((page) => page.path === path) ?? SIMULATION_PAGES.find((page) => page.path === path);

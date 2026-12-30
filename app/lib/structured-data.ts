@@ -6,7 +6,9 @@
 
 import { CERTIFICATIONS, CONTACT, EDUCATION, EXPERIENCE, HEADLINE, SITE_URL, SKILLS, SUMMARY } from './profile';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, kbPath, repoUrl, type KnowledgeBase } from './open-source';
-import { CATEGORIES, SIMULATIONS, SIMULATIONS_PATH, simulationPath, type CatalogEntry } from './simulations/catalog';
+import { PUBLISHED, SIMULATIONS, SIMULATIONS_PATH, simulationPath, topicPath, updatedOn, type CatalogEntry, type CategoryId } from './simulations/catalog';
+import { pageHeading, searchDescription } from './simulations/seo';
+import { TOPICS, TOPIC_IDS } from './simulations/topics';
 
 export const PERSON_ID = `${SITE_URL}/#person`;
 export const WEBSITE_ID = `${SITE_URL}/#website`;
@@ -183,7 +185,9 @@ export function knowledgeBaseGraph(kb: KnowledgeBase) {
 
 // A simulation: a free web application that is also a learning resource,
 // credited to the site's Person like the articles and repositories.
-export function simulationGraph(entry: CatalogEntry, about: string) {
+// No aggregateRating: Google shows stars only for genuine ratings, and
+// there are none.
+export function simulationGraph(entry: CatalogEntry, about: string, sources: { label: string; url: string }[] = []) {
   const url = `${SITE_URL}${simulationPath(entry.slug)}`;
   return {
     '@context': 'https://schema.org',
@@ -192,24 +196,33 @@ export function simulationGraph(entry: CatalogEntry, about: string) {
         '@type': ['WebApplication', 'LearningResource'],
         '@id': `${url}#app`,
         url,
-        name: `${entry.title} Simulator`,
+        name: pageHeading(entry.slug),
+        alternateName: entry.title,
+        headline: searchDescription(entry.slug),
         description: about,
+        image: `${url}/opengraph-image`,
+        datePublished: PUBLISHED,
+        dateModified: updatedOn(entry.slug),
         applicationCategory: 'FinanceApplication',
         operatingSystem: 'Any (runs in the browser)',
         isAccessibleForFree: true,
         offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
         learningResourceType: 'Interactive simulation',
-        about: CATEGORIES[entry.category].title,
+        browserRequirements: 'Requires JavaScript to change the inputs. The default result is in the page.',
+        about: [entry.title, TOPICS[entry.category].heading.replace(/ (Calculators|Simulators|Models)$/, '')].map((name) => ({ '@type': 'Thing', name })),
+        teaches: entry.summary,
+        ...(sources.length ? { citation: sources.map((s) => ({ '@type': 'CreativeWork', name: s.label, url: s.url })) } : {}),
         keywords: entry.keywords.join(', '),
         inLanguage: 'en-US',
-        isPartOf: { '@id': `${SITE_URL}${SIMULATIONS_PATH}#page` },
+        isPartOf: { '@id': `${SITE_URL}${topicPath(entry.category)}#page` },
         author: { '@id': PERSON_ID },
         creator: { '@id': PERSON_ID },
       },
       breadcrumbs([
         { name: 'Home', path: '/' },
         { name: 'Simulations', path: SIMULATIONS_PATH },
-        { name: entry.title, path: simulationPath(entry.slug) },
+        { name: TOPICS[entry.category].heading, path: topicPath(entry.category) },
+        { name: pageHeading(entry.slug), path: simulationPath(entry.slug) },
       ]),
     ],
   };
@@ -233,10 +246,40 @@ export function simulationsGraph(name: string, description: string) {
         mainEntity: {
           '@type': 'ItemList',
           numberOfItems: SIMULATIONS.length,
-          itemListElement: SIMULATIONS.map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: s.title, url: `${SITE_URL}${simulationPath(s.slug)}` })),
+          itemListElement: SIMULATIONS.map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: pageHeading(s.slug), url: `${SITE_URL}${simulationPath(s.slug)}` })),
         },
+        hasPart: TOPIC_IDS.map((id) => ({ '@id': `${SITE_URL}${topicPath(id)}#page` })),
+        dateModified: PUBLISHED,
       },
       breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Simulations', path: SIMULATIONS_PATH }]),
+    ],
+  };
+}
+
+// /simulations/topics/<slug>: one subject and the simulations in it.
+export function topicGraph(id: CategoryId) {
+  const topic = TOPICS[id];
+  const url = `${SITE_URL}${topicPath(id)}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        '@id': `${url}#page`,
+        url,
+        name: topic.heading,
+        description: topic.description,
+        isPartOf: { '@id': `${SITE_URL}${SIMULATIONS_PATH}#page` },
+        author: { '@id': PERSON_ID },
+        datePublished: PUBLISHED,
+        inLanguage: 'en-US',
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: topic.choose.length,
+          itemListElement: topic.choose.map(([, slug], i) => ({ '@type': 'ListItem', position: i + 1, name: pageHeading(slug), url: `${SITE_URL}${simulationPath(slug)}` })),
+        },
+      },
+      breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Simulations', path: SIMULATIONS_PATH }, { name: topic.heading, path: topicPath(id) }]),
     ],
   };
 }

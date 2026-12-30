@@ -18,9 +18,9 @@ readIntegrations(INTEGRATION_ENV);
 // Markdown for Agents uses; `has` values are anchored regexes in Next.js.
 const ACCEPTS_MARKDOWN = [{ type: 'header' as const, key: 'accept', value: '.*[Tt]ext/[Mm]arkdown.*' }];
 const markdownRoute = (path: string) => (path === '/' ? '/md' : `/md${path}`);
-// One pattern for the hundred simulation pages, so requests are not matched
+// Patterns for the simulation and topic pages, so requests are not matched
 // against a rule per page. An unknown slug gets the Markdown route's 404.
-const SIMULATION_ROUTE = `${SIMULATIONS_PATH}/:slug([a-z0-9-]+)`;
+const SIMULATION_ROUTES = [`${SIMULATIONS_PATH}/:slug([a-z0-9-]+)`, `${SIMULATIONS_PATH}/topics/:slug([a-z0-9-]+)`];
 
 // Discovery links on every page (RFC 8288), so an agent that fetches any
 // page finds the catalogs, the MCP server, llms.txt, and the Markdown twin.
@@ -57,6 +57,7 @@ const LEGACY_REDIRECTS: [source: string, destination: string][] = [
 
 const nextConfig: NextConfig = {
   env: INTEGRATION_ENV,
+  poweredByHeader: false,
   async redirects() {
     return [
       // One canonical host: the apex domain answers with a permanent redirect
@@ -76,8 +77,10 @@ const nextConfig: NextConfig = {
           { source: page.path, has: ACCEPTS_MARKDOWN, destination: markdownRoute(page.path) },
           { source: markdownPath(page.path), destination: markdownRoute(page.path) },
         ]),
-        { source: SIMULATION_ROUTE, has: ACCEPTS_MARKDOWN, destination: markdownRoute(`${SIMULATIONS_PATH}/:slug`) },
-        { source: `${SIMULATION_ROUTE}.md`, destination: markdownRoute(`${SIMULATIONS_PATH}/:slug`) },
+        ...SIMULATION_ROUTES.flatMap((source) => {
+          const destination = markdownRoute(source.replace('([a-z0-9-]+)', ''));
+          return [{ source, has: ACCEPTS_MARKDOWN, destination }, { source: `${source}.md`, destination }];
+        }),
       ],
       afterFiles: [],
       fallback: [],
@@ -100,7 +103,7 @@ const nextConfig: NextConfig = {
     return [...authPages,
       // The Markdown twin is linked from each simulation's <head>; a pattern
       // rule cannot name it in the header on every runtime.
-      { source: SIMULATION_ROUTE, missing: ACCEPTS_MARKDOWN, headers: [{ key: 'Link', value: DISCOVERY_LINKS.join(', ') }] },
+      ...SIMULATION_ROUTES.map((source) => ({ source, missing: ACCEPTS_MARKDOWN, headers: [{ key: 'Link', value: DISCOVERY_LINKS.join(', ') }] })),
       ...SITE_PAGES.map((page) => ({
       source: page.path,
       missing: ACCEPTS_MARKDOWN,

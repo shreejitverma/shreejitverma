@@ -9,19 +9,19 @@ import type { Region } from './types';
 
 export const SIMULATIONS_PATH = '/simulations';
 
-// `short` is the chip on the hub page.
+// `short` is the chip on the hub page; `slug` names the topic page (topics.ts).
 export const CATEGORIES = {
-  options: { short: 'Options', title: 'Options and volatility', blurb: 'Pricing, Greeks, strategies, smiles, exotics, and hedging.' },
-  quant: { short: 'Quant', title: 'Quant trading and risk', blurb: 'Market making, execution, tail risk, volatility models, and sizing.' },
-  rates: { short: 'Rates', title: 'Rates and fixed income', blurb: 'Curves, bonds, swaps, rate options, and short-rate models.' },
-  banking: { short: 'Banking', title: 'Investment banking', blurb: 'DCF, LBO, mergers, comps, IPOs, and linked statements.' },
-  credit: { short: 'Credit', title: 'Credit and structured finance', blurb: 'Default risk, CVA, mortgage pools, and tranches.' },
-  portfolio: { short: 'Portfolio', title: 'Portfolio construction', blurb: 'Optimization, performance measurement, and hedging.' },
-  corporate: { short: 'Corporate', title: 'Corporate finance and accounting', blurb: 'Capital budgeting, equity valuation, and statement analysis.' },
-  statistics: { short: 'Statistics', title: 'Statistics', blurb: 'Hypothesis tests, distributions, and regression.' },
-  money: { short: 'Money markets and FX', title: 'Money markets and FX', blurb: 'Yield conventions, compounding, forwards, and parity.' },
-  loans: { short: 'Loans', title: 'Loans and mortgages', blurb: 'Payments, amortization, refinancing, and deferment.' },
-  investing: { short: 'Investing and tax', title: 'Investing and planning', blurb: 'Returns, savings, retirement, taxes, and net worth.' },
+  options: { slug: 'options', short: 'Options', title: 'Options and volatility', blurb: 'Pricing, Greeks, strategies, smiles, exotics, and hedging.' },
+  quant: { slug: 'quant-trading', short: 'Quant', title: 'Quant trading and risk', blurb: 'Market making, execution, tail risk, volatility models, and sizing.' },
+  rates: { slug: 'fixed-income', short: 'Rates', title: 'Rates and fixed income', blurb: 'Curves, bonds, swaps, rate options, and short-rate models.' },
+  banking: { slug: 'investment-banking', short: 'Banking', title: 'Investment banking', blurb: 'DCF, LBO, mergers, comps, IPOs, and linked statements.' },
+  credit: { slug: 'credit-risk', short: 'Credit', title: 'Credit and structured finance', blurb: 'Default risk, CVA, mortgage pools, and tranches.' },
+  portfolio: { slug: 'portfolio-management', short: 'Portfolio', title: 'Portfolio construction', blurb: 'Optimization, performance measurement, and hedging.' },
+  corporate: { slug: 'corporate-finance', short: 'Corporate', title: 'Corporate finance and accounting', blurb: 'Capital budgeting, equity valuation, and statement analysis.' },
+  statistics: { slug: 'statistics', short: 'Statistics', title: 'Statistics', blurb: 'Hypothesis tests, distributions, and regression.' },
+  money: { slug: 'money-markets-and-fx', short: 'Money markets and FX', title: 'Money markets and FX', blurb: 'Yield conventions, compounding, forwards, and parity.' },
+  loans: { slug: 'loans-and-mortgages', short: 'Loans', title: 'Loans and mortgages', blurb: 'Payments, amortization, refinancing, and deferment.' },
+  investing: { slug: 'investing-and-tax', short: 'Investing and tax', title: 'Investing and planning', blurb: 'Returns, savings, retirement, taxes, and net worth.' },
 } as const;
 export type CategoryId = keyof typeof CATEGORIES;
 
@@ -187,6 +187,15 @@ export const SIMULATIONS: CatalogEntry[] = [
 const BY_SLUG = new Map(SIMULATIONS.map((entry) => [entry.slug, entry]));
 export const findSimulation = (slug: string) => BY_SLUG.get(slug);
 export const simulationPath = (slug: string) => `${SIMULATIONS_PATH}/${slug}`;
+export const topicPath = (category: CategoryId) => `${SIMULATIONS_PATH}/topics/${CATEGORIES[category].slug}`;
+
+// Shown on the page, in the structured data, and as the sitemap's lastmod.
+// Add a slug here when its model, figures, or guide change in a way a reader
+// would notice. Never stamp a build date: search engines stop trusting a
+// lastmod that changes without the page changing.
+export const PUBLISHED = '2026-12-30';
+const UPDATED: Record<string, string> = {};
+export const updatedOn = (slug: string): string => UPDATED[slug] ?? PUBLISHED;
 
 // Curated routes through the catalog, for a visitor who knows the job but not
 // the tool names.
