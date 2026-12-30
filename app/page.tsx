@@ -20,6 +20,7 @@ import {
   Library,
   Mail,
   PenLine,
+  SlidersHorizontal,
   Terminal,
 } from 'lucide-react';
 import Section from './components/Section';
@@ -30,6 +31,7 @@ import EngineeringPhilosophy from './components/EngineeringPhilosophy';
 import MetricCard from './components/MetricCard';
 import LanguageBreakdown from './components/LanguageBreakdown';
 import KnowledgeBaseCard from './components/KnowledgeBaseCard';
+import { SimulationCard } from './simulations/components/SimulationCard';
 import {
   AWARDS,
   CERTIFICATIONS,
@@ -52,6 +54,10 @@ import { profilePageGraph } from './lib/structured-data';
 import { GITHUB_LOGIN, METRIC_CARDS, formatCount, getGitHubStats, statTiles, type GitHubStats } from './lib/github';
 import { FEATURED_BOOKS, getLibraryStats } from './lib/reading';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, getAllRepoStats } from './lib/open-source';
+import { SIMULATIONS, SIMULATIONS_PATH, findSimulation } from './lib/simulations/catalog';
+
+// A cross-section of the simulations for the home page.
+const HOME_SIMULATIONS = ['volatility-smile', 'market-making', 'var-expected-shortfall', 'interest-rate-swap', 'lbo-model', 'dcf-valuation'].flatMap((slug) => findSimulation(slug) ?? []);
 
 // The newest articles on the home page; /writing lists them all.
 const HOME_ARTICLES = 3;
@@ -343,6 +349,21 @@ export default async function Home() {
               <KnowledgeBaseCard key={kb.slug} kb={kb} stats={repoStats[kb.slug]} />
             ))}
           </div>
+        </Section>
+
+        {/* Finance simulations */}
+        <Section
+          id='simulations'
+          title='Finance Simulations'
+          icon={<SlidersHorizontal className='w-6 h-6' />}
+          description={`${SIMULATIONS.length} working models you can run in the browser, with live charts, sensitivity analysis, and goal seek: derivatives, rates, credit, trading, investment banking, and statistics.`}
+        >
+          <ul className='grid sm:grid-cols-2 lg:grid-cols-3 gap-4'>
+            {HOME_SIMULATIONS.map((entry) => <li key={entry.slug}><SimulationCard entry={entry} heading='h3' /></li>)}
+          </ul>
+          <Link href={SIMULATIONS_PATH} className='mt-6 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline underline-offset-4'>
+            All {SIMULATIONS.length} simulations <ArrowRight className='w-4 h-4' />
+          </Link>
         </Section>
 
         {/* Skills */}

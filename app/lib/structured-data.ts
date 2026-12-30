@@ -6,6 +6,7 @@
 
 import { CERTIFICATIONS, CONTACT, EDUCATION, EXPERIENCE, HEADLINE, SITE_URL, SKILLS, SUMMARY } from './profile';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, kbPath, repoUrl, type KnowledgeBase } from './open-source';
+import { CATEGORIES, SIMULATIONS, SIMULATIONS_PATH, simulationPath, type CatalogEntry } from './simulations/catalog';
 
 export const PERSON_ID = `${SITE_URL}/#person`;
 export const WEBSITE_ID = `${SITE_URL}/#website`;
@@ -176,6 +177,66 @@ export function knowledgeBaseGraph(kb: KnowledgeBase) {
         { name: 'Open Source', path: OPEN_SOURCE_PATH },
         { name: kb.name, path: kbPath(kb) },
       ]),
+    ],
+  };
+}
+
+// A simulation: a free web application that is also a learning resource,
+// credited to the site's Person like the articles and repositories.
+export function simulationGraph(entry: CatalogEntry, about: string) {
+  const url = `${SITE_URL}${simulationPath(entry.slug)}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': ['WebApplication', 'LearningResource'],
+        '@id': `${url}#app`,
+        url,
+        name: `${entry.title} Simulator`,
+        description: about,
+        applicationCategory: 'FinanceApplication',
+        operatingSystem: 'Any (runs in the browser)',
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+        learningResourceType: 'Interactive simulation',
+        about: CATEGORIES[entry.category].title,
+        keywords: entry.keywords.join(', '),
+        inLanguage: 'en-US',
+        isPartOf: { '@id': `${SITE_URL}${SIMULATIONS_PATH}#page` },
+        author: { '@id': PERSON_ID },
+        creator: { '@id': PERSON_ID },
+      },
+      breadcrumbs([
+        { name: 'Home', path: '/' },
+        { name: 'Simulations', path: SIMULATIONS_PATH },
+        { name: entry.title, path: simulationPath(entry.slug) },
+      ]),
+    ],
+  };
+}
+
+// /simulations: the collection, with every simulation in catalog order.
+export function simulationsGraph(name: string, description: string) {
+  const url = `${SITE_URL}${SIMULATIONS_PATH}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        '@id': `${url}#page`,
+        url,
+        name,
+        description,
+        isPartOf: { '@id': WEBSITE_ID },
+        author: { '@id': PERSON_ID },
+        inLanguage: 'en-US',
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: SIMULATIONS.length,
+          itemListElement: SIMULATIONS.map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: s.title, url: `${SITE_URL}${simulationPath(s.slug)}` })),
+        },
+      },
+      breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Simulations', path: SIMULATIONS_PATH }]),
     ],
   };
 }

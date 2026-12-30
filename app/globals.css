@@ -22,6 +22,21 @@
   --primary: #0b6882;
   --primary-foreground: #ffffff;
   --secondary: #f1f5f9;
+  /* Chart series, in fixed order (app/simulations). Each mode's order is
+     checked for color-vision separation between neighbors on that mode's card
+     surface. The lighter hues fall below 3:1 on white, so every chart also has
+     a legend and a data table. */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-5: #ee7fac;
+  --viz-6: #008a17;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  --good: #006c10;
+  --warn: #8a5300;
+  --bad: #b42324;
 }
 
 @theme inline {
@@ -38,6 +53,9 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
   
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -57,6 +75,17 @@
   --primary: #22d3ee;
   --primary-foreground: #000000;
   --secondary: #1e293b;
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-5: #e24d8b;
+  --viz-6: #0aac23;
+  --viz-grid: #262626;
+  --viz-axis: #474747;
+  --good: #53c556;
+  --warn: #fbb315;
+  --bad: #ff8a8a;
 }
 
 body {
@@ -197,5 +226,34 @@ body {
   .prose-article hr {
     border-color: var(--border);
     margin: 2.5rem 0;
+  }
+}
+
+/* Simulations: print the model, not the site chrome, and in ink on white
+   whichever theme is on screen. */
+@media print {
+  .dark {
+    --background: #ffffff;
+    --foreground: #09090b;
+    --card: #ffffff;
+    --card-foreground: #09090b;
+    --muted: #f4f4f5;
+    --muted-foreground: #52525b;
+    --border: #e4e4e7;
+    --primary: #0b6882;
+    --viz-grid: #e7e7e7;
+    --viz-axis: #c2c2c2;
+    --good: #006c10;
+    --warn: #8a5300;
+    --bad: #b42324;
+  }
+  nav,
+  footer,
+  #large-header,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
   }
 }
