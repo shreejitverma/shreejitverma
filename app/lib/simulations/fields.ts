@@ -86,7 +86,7 @@ export const rows = <const C extends Record<string, Column>>(
 ): RowsField<C> => ({ kind: 'rows', label, columns, default: value as RowValue[], minRows: 1, maxRows: 12, ...extra });
 export const csv = (label: string, extra: Options = {}): CsvField => ({ kind: 'csv', label, default: '', ...extra });
 
-export const MAX_CSV_CHARS = 400_000;
+const MAX_CSV_CHARS = 400_000;
 
 const isIsoDate = (text: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);

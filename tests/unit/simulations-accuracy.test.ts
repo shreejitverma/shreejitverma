@@ -12,7 +12,7 @@ import { addMonths, amortize, irr, irrAll, payment } from '@/app/lib/simulations
 import { bsm, greeks, impliedVol } from '@/app/lib/simulations/math/options';
 import { ols } from '@/app/lib/simulations/math/linalg';
 import { ordinaryTax } from '@/app/lib/simulations/us-tax';
-import type { AnyDefinition, BridgeChart, Result } from '@/app/lib/simulations/types';
+import type { AnyDefinition, BarChart, BridgeChart, LineChart, Result } from '@/app/lib/simulations/types';
 
 const definitions = new Map<string, AnyDefinition>();
 beforeAll(async () => {
@@ -74,6 +74,26 @@ describe('time value of money', () => {
     const cd = (out: number) => run('certificate-of-deposit', { amount: 20_000, rate: 4.2, comp: '365', t: 6, unit: 'months', penalty: 180, out });
     for (const out of [6, 9]) near(cd(out).get('early'), 20_000 * (1 + 0.042 / 365) ** 182.5, 1e-12);
     near(cd(5).get('early'), 20_000 * (1 + 0.042 / 365) ** ((365 * 5) / 12) - (20_000 * 0.042 * 180) / 365, 1e-12);
+  });
+  it('a deposit in another currency gets no US insurance warning', () => {
+    expect(run('certificate-of-deposit', definitions.get('certificate-of-deposit')!.presets![0].values).warnings ?? []).toEqual([]);
+  });
+  it('retirement advice never suggests saving nothing', () => {
+    const plan = run('retirement-income'); // funded at average returns, short in many histories
+    expect(plan.get('extra')).toBe(0);
+    expect(plan.verdict!.text).not.toMatch(/Saving 0\b/);
+    expect(plan.verdict!.text).toContain(`${((1 - plan.get('ok')) * 100).toFixed(1)}%`);
+    expect(run('retirement-income', { age: 50, saved: 60_000, add: 30_000 }).verdict!.text).toMatch(/^Saving [1-9]/);
+  });
+  it('a pause the old payment cannot recover from has no cost bar', () => {
+    // At 2% a month over 120 months the payment covers the interest only while
+    // 1.02^k is below 1 / (1 - 1.02^-120) = 1.102, which holds up to k = 4.
+    const r = run('loan-deferment', { amount: 40_000, rate: 24, n: 120, paid: 0, pause: 3, mode: 'term', interest: 'compound' });
+    const chart = r.charts![0] as BarChart;
+    expect(chart.categories).toEqual(['1', '2', '3', '4']);
+    expect(chart.series[0].values).toHaveLength(4);
+    expect(Math.min(...chart.series[0].values)).toBeGreaterThan(0);
+    expect(chart.note).toContain('5 months or more');
   });
   it('schedules repay exactly what was lent', () => {
     for (const extra of [0, 317]) {
@@ -184,6 +204,18 @@ describe('rates and credit', () => {
     near(run('mortgage-prepayment-psa', { psa: 100 }).get('peak'), 0.06, 1e-12);
     near(1 + run('mortgage-prepayment-psa', { psa: 0 }).get('pre'), 1, 1e-12);
     near(run('mortgage-prepayment-psa', { psa: 200, fee: 0, wac: 6, y: 6 }).get('px'), 100, 1e-10); // par at its own coupon, any speed
+  });
+  it('a tranche with no size has no return, no loss point, and no line', () => {
+    const lines = (r: Result) => (r.charts![0] as LineChart).series.map((s) => s.name);
+    const value = (r: Result, id: string) => r.metrics.find((x) => x.id === id)!.value;
+    const noMezz = run('securitization-waterfall', { mezz: 0, dr: 0 });
+    expect([value(noMezz, 'm'), value(noMezz, 'bm')]).toEqual([null, null]);
+    expect(lines(noMezz)).toEqual(['Senior', 'Equity']);
+    near(noMezz.get('s'), 0.06, 1e-8);
+    const noSenior = run('securitization-waterfall', { senior: 0, dr: 0 });
+    expect([value(noSenior, 's'), value(noSenior, 'bs'), value(noSenior, 'sub')]).toEqual([null, null, null]);
+    expect(lines(noSenior)).toEqual(['Mezzanine', 'Equity']);
+    near(noSenior.get('m'), 0.095, 1e-8);
   });
   it('waterfall pays coupons with no defaults and conserves cash', () => {
     const w = run('securitization-waterfall', { dr: 0 });
@@ -339,6 +371,33 @@ describe('US and Indian rules', () => {
     expect(run('tds-india', { kind: 'contractor', amount: 28_000, earlier: 80_000 }).get('tds')).toBe(1080);
     expect(run('tds-india', { kind: 'goods', amount: 60e5 }).get('tds')).toBe(1000);
     expect(run('tds-india', { kind: 'professional', amount: 80_000, pan: false }).get('rate')).toBe(0.2);
+  });
+  it('TDS: a limit reserved for some payees does not cover the rest', () => {
+    const tds = (input: Record<string, unknown>) => run('tds-india', input);
+    const limit = (input: Record<string, unknown>) => tds(input).metrics.find((x) => x.id === 'limit')!.value;
+    // Old section 194-O: 0.1%, or 5% without PAN. The 5 lakh limit is for an
+    // individual or HUF who gave a PAN.
+    const sale = { kind: 'ecommerce', amount: 400_000 };
+    expect(tds(sale).get('tds')).toBe(0);
+    expect(tds(sale).get('left')).toBe(100_000);
+    expect(limit(sale)).toBe(500_000);
+    for (const payee of ['company', 'other']) {
+      expect(tds({ ...sale, payee }).get('tds')).toBe(400);
+      expect(tds({ ...sale, payee }).get('left')).toBe(0);
+      expect(limit({ ...sale, payee })).toBe('None');
+    }
+    expect(tds({ ...sale, pan: false }).get('tds')).toBe(20_000);
+    // Old sections 194 and 193: 10%, with a 10,000 limit for individuals.
+    for (const kind of ['dividend', 'securities']) {
+      expect(tds({ kind, amount: 8_000 }).get('tds')).toBe(0);
+      expect(tds({ kind, amount: 8_000, payee: 'company' }).get('tds')).toBe(800);
+      // The earlier payment was taxed when it was made.
+      expect(tds({ kind, amount: 8_000, earlier: 5_000, payee: 'company' }).get('tds')).toBe(800);
+    }
+  });
+  it('margin at the closing price is equity over the current position, long or short', () => {
+    near(run('margin-trading', { price: 80, initial: 50, qty: 500, close: 100 }).get('now'), 30_000 / 50_000, 1e-12);
+    near(run('margin-trading', { side: 'short', price: 80, initial: 50, maint: 30, qty: 500, close: 100 }).get('now'), 10_000 / 50_000, 1e-12);
   });
   it('margin call prices follow the textbook formula', () => { near(run('margin-trading', { price: 80, initial: 50, maint: 25 }).get('call'), 80 * 0.5 / 0.75, 1e-12); near(run('margin-trading', { side: 'short', price: 80, initial: 50, maint: 30 }).get('call'), 120 / 1.3, 1e-12); });
 });

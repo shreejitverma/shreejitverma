@@ -113,6 +113,21 @@ test.describe('Running a simulation', () => {
     await expect(headline(page)).toHaveText('$5.00');
   });
 
+  test('a goal seek answer goes away when the scenario changes', async ({ page }) => {
+    await page.goto('/simulations/black-scholes');
+    await page.getByRole('tab', { name: 'Goal seek' }).click();
+    await page.getByLabel('Input to change').selectOption({ label: 'Volatility' });
+    await page.getByLabel('Target for call value').fill('5');
+    await page.getByRole('button', { name: 'Solve' }).click();
+    const answer = page.getByRole('button', { name: 'Use this value' });
+    await expect(answer).toBeVisible();
+    await page.getByRole('textbox', { name: 'Spot price' }).fill('98');
+    await expect(answer).toHaveCount(0);
+    await page.getByRole('button', { name: 'Solve' }).click();
+    await answer.click();
+    await expect(headline(page)).toHaveText('$5.00');
+  });
+
   test('input ranking explains the result, and heavy models wait for a click', async ({ page }) => {
     await page.goto('/simulations/gordon-growth-model');
     await page.getByRole('tab', { name: 'What matters most' }).click();
@@ -135,6 +150,18 @@ test.describe('Running a simulation', () => {
     await page.getByRole('button', { name: 'Copy link' }).click();
     await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain('TWICE');
+  });
+
+  test('a paste over the size limit is refused, not cut short', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/simulations/beta-capm');
+    const box = page.getByRole('textbox', { name: 'Your data (optional)' });
+    await expect(box).toBeEnabled();
+    await page.evaluate(() => navigator.clipboard.writeText(`date,MKT,A\n${Array.from({ length: 40_000 }, (_, i) => `d${i},${100 + (i % 7)},${50 + (i % 5)}`).join('\n')}`));
+    await box.click();
+    await page.keyboard.press('ControlOrMeta+V');
+    await expect(page.getByText('too large (limit 400 KB)')).toBeVisible();
+    await expect(page.getByText(/Synthetic sample data/)).toBeVisible();
   });
 
   test('exports CSV with inputs and results, and charts as PNG', async ({ page }) => {

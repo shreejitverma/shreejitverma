@@ -11,6 +11,9 @@ const lakh = 100_000;
 
 // Resident payees, Income-tax Act 2025, tax year 2026-27. Rates: individual
 // or HUF, company, anyone else. `excess`: tax applies only above the limit.
+// `only`: the limit covers just these payees; anyone else is taxed from the
+// first rupee.
+interface TdsRule { label: string; old: string; rate: readonly [number, number, number]; limit: number; per: 'year' | 'month' | 'deal'; only?: { payee: 'person'; pan?: boolean; label: string }; single?: number; excess?: boolean; noPan?: number }
 const TDS = {
   contractor: { label: 'Contractor payment', old: '194C', rate: [1, 2, 2], limit: 1 * lakh, single: 30_000, per: 'year' },
   professional: { label: 'Professional fees', old: '194J', rate: [10, 10, 10], limit: 50_000, per: 'year' },
@@ -25,11 +28,11 @@ const TDS = {
   bank: { label: 'Bank or post office interest', old: '194A', rate: [10, 10, 10], limit: 50_000, per: 'year' },
   senior: { label: 'Bank interest, senior citizen', old: '194A', rate: [10, 10, 10], limit: 1 * lakh, per: 'year' },
   interest: { label: 'Other interest', old: '194A', rate: [10, 10, 10], limit: 10_000, per: 'year' },
-  securities: { label: 'Interest on securities', old: '193', rate: [10, 10, 10], limit: 10_000, per: 'year' },
-  dividend: { label: 'Dividends', old: '194', rate: [10, 10, 10], limit: 10_000, per: 'year' },
+  securities: { label: 'Interest on securities', old: '193', rate: [10, 10, 10], limit: 10_000, per: 'year', only: { payee: 'person', label: 'only individuals and HUFs' } },
+  dividend: { label: 'Dividends', old: '194', rate: [10, 10, 10], limit: 10_000, per: 'year', only: { payee: 'person', label: 'only individuals, not HUFs' } },
   fund: { label: 'Mutual fund income', old: '194K', rate: [10, 10, 10], limit: 10_000, per: 'year' },
   goods: { label: 'Purchase of goods', old: '194Q', rate: [0.1, 0.1, 0.1], limit: 50 * lakh, per: 'year', excess: true, noPan: 5 },
-  ecommerce: { label: 'E-commerce operator to seller', old: '194-O', rate: [0.1, 0.1, 0.1], limit: 5 * lakh, per: 'year', noPan: 5 },
+  ecommerce: { label: 'E-commerce operator to seller', old: '194-O', rate: [0.1, 0.1, 0.1], limit: 5 * lakh, per: 'year', only: { payee: 'person', pan: true, label: 'only individuals and HUFs who gave a PAN' }, noPan: 5 },
   crypto: { label: 'Virtual digital assets', old: '194S', rate: [1, 1, 1], limit: 10_000, per: 'year' },
   partner: { label: 'Firm to partner', old: '194T', rate: [10, 10, 10], limit: 20_000, per: 'year' },
   lottery: { label: 'Lottery and puzzle winnings', old: '194B', rate: [30, 30, 30], limit: 10_000, per: 'deal' },
@@ -38,7 +41,7 @@ const TDS = {
   life: { label: 'Taxable life insurance payout', old: '194DA', rate: [2, 2, 2], limit: 1 * lakh, per: 'year' },
   cash: { label: 'Cash withdrawal', old: '194N', rate: [2, 2, 2], limit: 100 * lakh, per: 'year', excess: true },
   epf: { label: 'Early EPF withdrawal', old: '192A', rate: [10, 10, 10], limit: 50_000, per: 'deal' },
-} as const satisfies Record<string, { label: string; old: string; rate: readonly [number, number, number]; limit: number; per: 'year' | 'month' | 'deal'; single?: number; excess?: boolean; noPan?: number }>;
+} as const satisfies Record<string, TdsRule>;
 type TdsKind = keyof typeof TDS;
 
 export const regional = [
@@ -301,31 +304,33 @@ export const regional = [
     inputs: { kind: choice('Payment', 'professional', Object.fromEntries(Object.entries(TDS).map(([k, x]) => [k, x.label])) as Record<TdsKind, string>), amount: money('This payment, before GST', 80_000), earlier: money('Paid earlier this year', 0, { help: 'To the same person for the same purpose.' }), payee: choice('Paid to', 'person', { person: 'Individual or HUF', company: 'Company', other: 'Firm, LLP, or other' }), pan: flag('PAN given', true), override: num('Use this rate instead, % (0 = standard)', 0, { min: 0, max: 100, step: 0.1, help: 'For a lower-deduction certificate or a rate that has changed.' }) },
     presets: [{ name: 'Small contractor bill', values: { kind: 'contractor', amount: 28_000, earlier: 60_000 } }, { name: 'Office rent', values: { kind: 'building', amount: 1.2 * lakh } }, { name: 'Flat purchase', values: { kind: 'property', amount: 85 * lakh } }],
     compute: (v) => {
-      const rule: { label: string; old: string; rate: readonly number[]; limit: number; per: 'year' | 'month' | 'deal'; single?: number; excess?: boolean; noPan?: number } = TDS[v.kind];
+      const rule: TdsRule = TDS[v.kind];
+      const covered = !rule.only || (v.payee === rule.only.payee && (v.pan || !rule.only.pan));
+      const limit = covered ? rule.limit : 0;
       const total = rule.per === 'year' ? v.earlier + v.amount : v.amount;
       const before = rule.per === 'year' ? v.earlier : 0;
-      const crossed = v.kind === 'property' ? total >= rule.limit : total > rule.limit;
+      const crossed = v.kind === 'property' ? total >= limit : total > limit;
       const due = crossed || (rule.single !== undefined && v.amount > rule.single);
-      const wasDue = before > rule.limit;
+      const wasDue = before > limit;
       const standard = rule.rate[{ person: 0, company: 1, other: 2 }[v.payee]];
       const chosen = v.override > 0 ? v.override : standard;
       const rate = v.pan ? chosen : Math.max(chosen, rule.noPan ?? 20);
       // Once the yearly limit is crossed, earlier untaxed payments are caught
       // too, unless the rule taxes only the excess.
-      const base = !due ? 0 : rule.excess ? Math.min(v.amount, total - rule.limit) : crossed && !wasDue ? total : v.amount;
+      const base = !due ? 0 : rule.excess ? Math.min(v.amount, total - limit) : crossed && !wasDue ? total : v.amount;
       const tax = Math.round((base * rate) / 100);
       const per = { year: 'a year', month: 'a month', deal: 'per payment' }[rule.per];
       return {
         headline: m('tds', 'Tax to deduct', tax, 'money0'),
-        metrics: [m('net', 'Pay the recipient', v.amount - tax, 'money0'), m('rate', 'Rate', due ? rate / 100 : 0, 'pct', v.pan ? undefined : 'Higher rate because no PAN was given'), m('base', 'Amount taxed', base, 'money0'), m('limit', 'Limit', rule.limit === 0 ? 'None' : rule.limit, 'money0', per + (rule.single ? `, or ${n(rule.single)} in one payment` : '')), m('left', 'Room before the limit', Math.max(0, rule.limit - total), 'money0'), m('sec', 'Section', v.kind === 'epf' ? '392(7)' : '393', 'num', `Section ${rule.old} in the 1961 Act`)],
+        metrics: [m('net', 'Pay the recipient', v.amount - tax, 'money0'), m('rate', 'Rate', due ? rate / 100 : 0, 'pct', v.pan ? undefined : 'Higher rate because no PAN was given'), m('base', 'Amount taxed', base, 'money0'), m('limit', 'Limit', limit === 0 ? 'None' : limit, 'money0', covered ? per + (rule.single ? `, or ${n(rule.single)} in one payment` : '') + (rule.only ? `, ${rule.only.label}` : '') : `The limit covers ${rule.only?.label}`), m('left', 'Room before the limit', Math.max(0, limit - total), 'money0'), m('sec', 'Section', v.kind === 'epf' ? '392(7)' : '393', 'num', `Section ${rule.old} in the 1961 Act`)],
         verdict: due ? { tone: 'warn', title: 'Deduct tax', text: base > v.amount ? 'This payment crosses the yearly limit, so tax on the earlier payments is due now as well.' : 'Deposit it by the 7th of next month (30 April for March).' } : { tone: 'good', title: 'No deduction', text: 'The payment is within the limit.' },
-        tables: [{ title: 'Rates and limits for residents, 2026-27', columns: [{ label: 'Payment' }, { label: 'Old section' }, { label: 'Individual' }, { label: 'Company' }, { label: 'Limit' }], rows: Object.values(TDS).map((x) => [x.label, x.old, `${x.rate[0]}%`, `${x.rate[1]}%`, x.limit === 0 ? 'None' : `${new Intl.NumberFormat('en-IN').format(x.limit)} ${{ year: 'a year', month: 'a month', deal: 'per payment' }[x.per]}`]), highlight: [Object.keys(TDS).indexOf(v.kind)] }],
+        tables: [{ title: 'Rates and limits for residents, 2026-27', columns: [{ label: 'Payment' }, { label: 'Old section' }, { label: 'Individual' }, { label: 'Company' }, { label: 'Limit' }], rows: Object.values<TdsRule>(TDS).map((x) => [x.label, x.old, `${x.rate[0]}%`, `${x.rate[1]}%`, x.limit === 0 ? 'None' : `${new Intl.NumberFormat('en-IN').format(x.limit)} ${{ year: 'a year', month: 'a month', deal: 'per payment' }[x.per]}${x.only ? `, ${x.only.label}` : ''}`]), highlight: [Object.keys(TDS).indexOf(v.kind)] }],
         warnings: tax > v.amount ? ['The tax due is larger than this payment because of earlier payments. Recover the rest from the recipient.'] : [],
       };
     },
     formulas: [{ name: 'Deduction', expr: 'Rate × (amount, or total for the year once the limit is crossed)' }],
     insights: ['The Income-tax Act 2025 folded about 40 separate sections into section 393 from April 2026. Most rates and limits carried over, but forms and codes changed.', 'Deduct on the amount before GST when the invoice shows GST separately.'],
-    assumptions: ['Resident recipients only. Payments to non-residents follow other rates and treaties.', 'Rates were compiled in December 2026 from published charts, which disagree on a few rows. Check the official table before filing, and use the override if a rate differs.'],
+    assumptions: ['Resident recipients only. Payments to non-residents follow other rates and treaties.', 'Rates were compiled in December 2026 from published charts, which disagree on a few rows. Check the official table before filing, and use the override if a rate differs.', 'The dividend limit is for individual shareholders. A HUF does not get it, so tax on dividends to a HUF is due from the first rupee, even though this tool groups HUFs with individuals.'],
     sources: [{ label: 'Income Tax Department: section 393', url: 'https://www.incometaxindia.gov.in/w/section-393-6' }],
   }),
 ];

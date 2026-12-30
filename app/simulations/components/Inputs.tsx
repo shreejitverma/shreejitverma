@@ -3,7 +3,7 @@
 import { useId, type KeyboardEvent } from 'react';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { CURRENCIES, type Currency } from '@/app/lib/simulations/format';
-import { MAX_CSV_CHARS, parseNumber, type ChoiceField, type CsvField, type Field, type NumberField, type RowValue, type RowsField } from '@/app/lib/simulations/fields';
+import { parseNumber, type ChoiceField, type CsvField, type Field, type NumberField, type RowValue, type RowsField } from '@/app/lib/simulations/fields';
 import type { Value } from '@/app/lib/simulations/types';
 
 export const control = 'w-full rounded-lg border border-border bg-background text-sm text-foreground outline-none transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30';
@@ -98,7 +98,7 @@ function ChoiceControl({ id, field, value, error, onChange }: ControlProps<Choic
 function CsvControl({ id, field, value, error, onChange }: ControlProps<CsvField>) {
   return (
     <Shell id={id} label={field.label} help={field.help} error={error}>
-      <textarea id={id} rows={4} spellCheck={false} value={String(value)} onChange={(e) => onChange(e.target.value)} maxLength={MAX_CSV_CHARS} placeholder={'date,SPY,AAPL\n2026-01-02,585.1,243.4\n2026-01-05,588.7,245.0'} aria-describedby={described(id, field.help, error)} className={`${control} p-2.5 font-mono text-xs`} />
+      <textarea id={id} rows={4} spellCheck={false} value={String(value)} onChange={(e) => onChange(e.target.value)} placeholder={'date,SPY,AAPL\n2026-01-02,585.1,243.4\n2026-01-05,588.7,245.0'} aria-describedby={described(id, field.help, error)} className={`${control} p-2.5 font-mono text-xs`} />
       <div className='mb-1 mt-1.5 flex gap-3 text-xs font-medium'>
         <label className='inline-flex cursor-pointer items-center gap-1.5 text-primary hover:underline has-focus-visible:outline-2 has-focus-visible:outline-primary'>
           <Upload className='h-3.5 w-3.5' aria-hidden='true' /> Open a CSV file

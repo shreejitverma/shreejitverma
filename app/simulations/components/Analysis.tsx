@@ -110,15 +110,17 @@ function Ranking({ definition, values, metric, currency, onPick }: { definition:
 function GoalSeek({ definition, values, metric, input, currency, onApply }: { definition: AnyDefinition; values: Values; metric: Metric; input: { id: string; field: NumberField }; currency: Currency; onApply: (id: string, value: number) => void }) {
   const rate = isRate(metric.format);
   const [text, setText] = useState(show(Number(((metric.value as number) * (rate ? 100 : 1)).toPrecision(5))));
-  const [answer, setAnswer] = useState<{ result: GoalResult; target: number } | null>(null);
+  // An answer holds only for the scenario it was solved in.
+  const [solved, setSolved] = useState<{ result: GoalResult; target: number; values: Values } | null>(null);
+  const answer = solved?.values === values ? solved : null;
   const target = parseNumber(text);
-  const solve = () => target !== null && setAnswer({ result: goalSeek(definition, values, input.id, metric.id, target / (rate ? 100 : 1)), target: target / (rate ? 100 : 1) });
+  const solve = () => target !== null && setSolved({ result: goalSeek(definition, values, input.id, metric.id, target / (rate ? 100 : 1)), target: target / (rate ? 100 : 1), values });
   const out = (x: number | null) => formatValue(x, metric.format, currency);
   return (
     <form onSubmit={(e) => { e.preventDefault(); solve(); }}>
       <div className='flex flex-wrap items-end gap-3'>
         <label className='grid min-w-40 flex-1 gap-1 text-xs font-medium text-muted-foreground'>Target for {inline(metric.label)}{rate ? ' (%)' : ''}
-          <input type='text' inputMode='decimal' value={text} onChange={(e) => { setText(e.target.value); setAnswer(null); }} aria-invalid={target === null} className={`${control} h-10 px-3 tabular-nums`} />
+          <input type='text' inputMode='decimal' value={text} onChange={(e) => { setText(e.target.value); setSolved(null); }} aria-invalid={target === null} className={`${control} h-10 px-3 tabular-nums`} />
         </label>
         <button type='submit' disabled={target === null} className='inline-flex h-10 items-center gap-2 rounded bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50'><Crosshair className='h-4 w-4' aria-hidden='true' /> Solve</button>
       </div>

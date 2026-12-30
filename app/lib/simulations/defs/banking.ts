@@ -49,7 +49,7 @@ export const banking = [
     },
     presets: [{ name: 'Mature business, exit multiple', values: { g1: 5, gN: 3, m1: 22, mN: 22, tv: 'multiple', exit: 9 } }, { name: 'High growth', values: { g1: 32, gN: 8, m1: 8, mN: 30, wacc: 11, n: 10 } }],
     compute: (v) => {
-      const lerp = (a: number, b: number, t: number) => (v.n === 1 ? b : a + ((b - a) * (t - 1)) / (v.n - 1)) / 100;
+      const lerp = (a: number, b: number, t: number) => (a + ((b - a) * (t - 1)) / (v.n - 1)) / 100;
       const forecast = (bump = 0) => { let rev = v.revenue; return range(1, v.n).map((t) => { const before = rev; const g = lerp(v.g1, v.gN, t) + bump; rev *= 1 + g; const ebitda = rev * lerp(v.m1, v.mN, t); const da = (rev * v.da) / 100; const ebit = ebitda - da - (rev * v.sbc) / 100; const taxes = Math.max(0, (ebit * v.tax) / 100); const capex = (rev * v.capex) / 100; const dn = ((rev - before) * v.nwc) / 100; return { t, g, rev, ebitda, ebit, taxes, da, capex, dn, fcf: ebit - taxes + da - capex - dn }; }); };
       const value = (rows: ReturnType<typeof forecast>, wacc: number, tvInput: number) => {
         const last = rows.at(-1)!;
@@ -241,10 +241,9 @@ export const banking = [
       const trading = bars.filter((b): b is typeof b & { mid: number } => 'mid' in b && b.mid !== undefined);
       const mid = trading.length ? trading.reduce((t, b) => t + b.mid, 0) / trading.length : null;
       const now = { ev: v.price * v.shares + v.debt };
-      const show = (key: 'sales' | 'ebitda' | 'pe', x: ReturnType<typeof stats>) => (x ? x[({ sales: 'med', ebitda: 'med', pe: 'med' } as const)[key]] : null);
       return {
         headline: m('mid', 'Average of peer-median values per share', mid, 'money'),
-        metrics: [m('up', 'Against current price', mid !== null && v.price > 0 ? mid / v.price - 1 : null, 'pct'), m('e', 'Peer median EV / EBITDA', show('ebitda', e), 'x'), m('ce', 'Company EV / EBITDA', v.ebitda > 0 ? now.ev / v.ebitda : null, 'x'), m('p', 'Peer median P/E', show('pe', q), 'x'), m('cp', 'Company P/E', v.ni > 0 ? (v.price * v.shares) / v.ni : null, 'x'), m('s', 'Peer median EV / Revenue', show('sales', s), 'x')],
+        metrics: [m('up', 'Against current price', mid !== null && v.price > 0 ? mid / v.price - 1 : null, 'pct'), m('e', 'Peer median EV / EBITDA', e?.med ?? null, 'x'), m('ce', 'Company EV / EBITDA', v.ebitda > 0 ? now.ev / v.ebitda : null, 'x'), m('p', 'Peer median P/E', q?.med ?? null, 'x'), m('cp', 'Company P/E', v.ni > 0 ? (v.price * v.shares) / v.ni : null, 'x'), m('s', 'Peer median EV / Revenue', s?.med ?? null, 'x')],
         charts: [{ type: 'range', title: 'Football field: value per share', format: 'money', bars, ref: { value: v.price, label: 'Current price' }, note: 'Peer ranges run from the 25th to the 75th percentile. The mark is the median.' }, { type: 'scatter', title: 'Do faster growers trade at higher multiples?', x: { label: 'Growth', format: 'pct' }, y: { label: 'EV / EBITDA', format: 'x' }, groups: [{ name: 'Peers', points: multiples.flatMap((x): [number, number][] => (x.ebitda === null ? [] : [[x.g, x.ebitda]])), labels: multiples.filter((x) => x.ebitda !== null).map((x) => x.name) }] }],
         tables: [{ title: 'Peer multiples', columns: [{ label: 'Company' }, { label: 'EV / Revenue', format: 'x' }, { label: 'EV / EBITDA', format: 'x' }, { label: 'P/E', format: 'x' }, { label: 'EBITDA margin', format: 'pct' }, { label: 'Growth', format: 'pct' }], rows: [...multiples.map((x) => [x.name, x.sales, x.ebitda, x.pe, x.margin, x.g]), ['25th percentile', s?.q1 ?? null, e?.q1 ?? null, q?.q1 ?? null, null, null], ['Median', s?.med ?? null, e?.med ?? null, q?.med ?? null, null, null], ['75th percentile', s?.q3 ?? null, e?.q3 ?? null, q?.q3 ?? null, null, null]], highlight: [multiples.length + 1] }],
       };

@@ -97,7 +97,7 @@ export const portfolio = [
     slug: 'efficient-frontier',
     about: 'Traces the efficient frontier from your own return, risk, and correlation views, finds the minimum-variance and maximum-Sharpe portfolios, and shows how fragile the answer is.',
     inputs: {
-      source: choice('Inputs from', 'views', { views: 'My assumptions', data: 'Historical data' }), ...Object.fromEntries(Object.entries(DATA_INPUTS).map(([k, f]) => [k, f])) as typeof DATA_INPUTS, periods: PERIODS,
+      source: choice('Inputs from', 'views', { views: 'My assumptions', data: 'Historical data' }), ...DATA_INPUTS, periods: PERIODS,
       assets: rows('Assets', { name: { label: 'Asset', type: 'text' }, mu: { label: 'Expected return %', type: 'number', min: -100, max: 500 }, vol: { label: 'Volatility %', type: 'number', min: 0.01, max: 500 } }, [{ name: 'US stocks', mu: 7.5, vol: 16 }, { name: 'International stocks', mu: 7.8, vol: 18 }, { name: 'US bonds', mu: 4.4, vol: 5.5 }, { name: 'Gold', mu: 4.5, vol: 15 }], { minRows: 2, maxRows: 6, when: (v) => v.source === 'views' }),
       corr: rows('Correlations', { a: { label: 'Asset row', type: 'number', min: 1, max: 6 }, b: { label: 'With row', type: 'number', min: 1, max: 6 }, rho: { label: 'Correlation', type: 'number', min: -1, max: 1 } }, [{ a: 1, b: 2, rho: 0.82 }, { a: 1, b: 3, rho: 0.15 }, { a: 1, b: 4, rho: 0.08 }, { a: 2, b: 3, rho: 0.2 }, { a: 2, b: 4, rho: 0.18 }, { a: 3, b: 4, rho: 0.25 }], { minRows: 1, maxRows: 15, help: 'Pairs you leave out are treated as uncorrelated.', when: (v) => v.source === 'views' }),
       rf: pct('Risk-free rate', 4, { min: -5, step: 0.1 }), seed: int('Random seed', 3, { max: 1e9 }),

@@ -37,7 +37,6 @@ export interface Metric {
 export interface LineSeries {
   name: string;
   points: [x: number, y: number | null][];
-  area?: boolean;
   step?: boolean;
   // Context rather than data: drawn thin and gray (e.g. sample paths).
   muted?: boolean;
