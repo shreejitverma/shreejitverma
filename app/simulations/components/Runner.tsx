@@ -4,7 +4,8 @@
 // model is a pure function, so every edit recomputes in the browser and
 // nothing is sent anywhere.
 
-import { useDeferredValue, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AlertTriangle, Check, CheckCircle2, Info, Link2, Pin, PinOff, Printer, RotateCcw, Sheet, Star, XCircle } from 'lucide-react';
 import { defaultsOf, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
 import { CURRENCIES, formatValue, isCurrency, type Currency } from '@/app/lib/simulations/format';
@@ -17,7 +18,8 @@ import { ResultTable } from './ResultTable';
 import { downloadCsv, resultCsv } from './download';
 import { recordVisit, useCurrency, useFavorites } from './stores';
 
-export interface RunnerProps { slug: string; title: string; region: Region }
+// `embed`: shown in a frame on another site (app/embed), with no site around it.
+export interface RunnerProps { slug: string; title: string; region: Region; embed?: boolean }
 
 type Outcome = { result: Result; error?: undefined; field?: undefined } | { result?: undefined; error: string; field?: string };
 
@@ -46,7 +48,7 @@ export function Runner({ definition, ...props }: RunnerProps & { definition: Any
   return <Workbench key={search} definition={definition} search={search} {...props} />;
 }
 
-function Workbench({ definition, search, slug, title, region }: RunnerProps & { definition: AnyDefinition; search: string }) {
+function Workbench({ definition, search, slug, title, region, embed }: RunnerProps & { definition: AnyDefinition; search: string }) {
   const [initial] = useState(() => resolveValues(definition.inputs, Object.fromEntries(new URLSearchParams(search))));
   const [values, setValues] = useState<Values>(initial.values);
   // What is being typed, kept only while it differs from the parsed value.
@@ -54,11 +56,13 @@ function Workbench({ definition, search, slug, title, region }: RunnerProps & { 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [baseline, setBaseline] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
+  const [linkShown, setLinkShown] = useState<string | null>(null);
+  const linkBox = useRef<HTMLInputElement>(null);
   const [currency, setCurrency] = useCurrency();
   const [favorites, toggleFavorite] = useFavorites();
   const panelId = useId();
   const hydrated = useHydrated();
-  useEffect(() => recordVisit(slug), [slug]);
+  useEffect(() => { if (!embed) recordVisit(slug); }, [embed, slug]);
 
   const shown: Currency = region === 'in' ? 'INR' : region === 'us' ? 'USD' : currency;
   const settled = useDeferredValue(values);
@@ -78,15 +82,23 @@ function Workbench({ definition, search, slug, title, region }: RunnerProps & { 
   const load = (next: Values) => { setValues(next); setDrafts({}); setErrors({}); };
   const reset = () => { load(defaultsOf(definition.inputs)); setBaseline(null); };
 
-  const link = () => { const query = toParams(definition.inputs, values).toString(); return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`; };
+  // Links made in an embed lead to the full page, never to the bare frame.
+  const page = () => window.location.origin + (embed ? window.location.pathname.replace(/^\/embed/, '') : window.location.pathname);
+  const link = () => { const query = toParams(definition.inputs, values).toString(); return `${page()}${query ? `?${query}` : ''}`; };
+  const confirmCopy = () => { setCopied(true); setTimeout(() => setCopied(false), 2000); };
   const share = async () => {
     try {
       await navigator.clipboard.writeText(link());
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setLinkShown(null);
+      confirmCopy();
     } catch {
-      // Clipboard blocked: put the link in the address bar instead.
-      window.history.replaceState(null, '', link());
+      // Clipboard blocked: put the link in the address bar instead. A frame has
+      // no address bar, and most browsers block its clipboard, so there the
+      // link is shown, selected, and copied with the older command if allowed.
+      if (!embed) return window.history.replaceState(null, '', link());
+      flushSync(() => setLinkShown(link()));
+      linkBox.current?.select();
+      if (document.execCommand('copy')) confirmCopy();
     }
   };
 
@@ -117,17 +129,23 @@ function Workbench({ definition, search, slug, title, region }: RunnerProps & { 
           <button type='button' onClick={() => setBaseline(baseline ? null : result ?? null)} aria-pressed={Boolean(baseline)} className={action} title='Compare later changes with the current result'>{baseline ? <PinOff className='h-3.5 w-3.5' aria-hidden='true' /> : <Pin className='h-3.5 w-3.5' aria-hidden='true' />} {baseline ? 'Clear comparison' : 'Compare'}</button>
           <button type='button' onClick={share} className={action}>{copied ? <Check className='h-3.5 w-3.5 text-good' aria-hidden='true' /> : <Link2 className='h-3.5 w-3.5' aria-hidden='true' />} <span aria-live='polite'>{copied ? 'Link copied' : 'Copy link'}</span></button>
           <button type='button' disabled={!outcome.result} onClick={() => outcome.result && downloadCsv(slug, resultCsv(title, link(), definition, settled, outcome.result))} className={`${action} ${outcome.result ? '' : 'opacity-40'}`}><Sheet className='h-3.5 w-3.5' aria-hidden='true' /> CSV</button>
-          <button type='button' onClick={() => window.print()} className={action}><Printer className='h-3.5 w-3.5' aria-hidden='true' /> Print</button>
-          <button type='button' onClick={() => toggleFavorite(slug)} aria-pressed={favorite} className={action}><Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current text-warn' : ''}`} aria-hidden='true' /> {favorite ? 'Saved' : 'Save'}</button>
+          {!embed && <button type='button' onClick={() => window.print()} className={action}><Printer className='h-3.5 w-3.5' aria-hidden='true' /> Print</button>}
+          {!embed && <button type='button' onClick={() => toggleFavorite(slug)} aria-pressed={favorite} className={action}><Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current text-warn' : ''}`} aria-hidden='true' /> {favorite ? 'Saved' : 'Save'}</button>}
         </div>
       </div>
+
+      {linkShown !== null && (
+        <label className='no-print mb-5 grid gap-1 text-xs font-medium text-muted-foreground'>Link to these inputs on the full page
+          <input ref={linkBox} readOnly value={linkShown} onFocus={(e) => e.target.select()} className='h-9 w-full rounded border border-border bg-background px-2.5 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-primary' />
+        </label>
+      )}
 
       {badLink && <Callout tone='warn' title='Part of this link was not valid'>Defaults were used for: {Object.values(initial.errors).join(' ')}</Callout>}
 
       <div className={`grid items-start gap-6 ${groups.length ? 'lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]' : ''}`}>
-        {groups.length > 0 && <form aria-label='Inputs' data-agent='skip' onSubmit={(e) => e.preventDefault()} className='min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto'>
+        {groups.length > 0 && <form aria-label='Inputs' data-agent='skip' onSubmit={(e) => e.preventDefault()} className={`min-w-0 lg:sticky lg:overflow-y-auto ${embed ? 'lg:top-4 lg:max-h-[calc(100dvh-5rem)]' : 'lg:top-20 lg:max-h-[calc(100dvh-6rem)]'}`}>
           {result && (
-            <div className='no-print sticky top-16 z-20 -mx-1 mb-3 flex items-baseline justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 shadow-md lg:hidden' aria-hidden='true'>
+            <div className={`no-print sticky z-20 -mx-1 mb-3 flex items-baseline justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 shadow-md lg:hidden ${embed ? 'top-2' : 'top-16'}`} aria-hidden='true'>
               <span className='truncate text-xs text-muted-foreground'>{result.headline.label}</span>
               <span className='shrink-0 text-lg font-bold tabular-nums text-foreground'>{formatValue(result.headline.value, result.headline.format, shown)}</span>
             </div>

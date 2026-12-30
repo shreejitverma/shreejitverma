@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import Script from 'next/script';
 import { useTheme } from 'next-themes';
 import { useHydrated } from './useHydrated';
@@ -13,7 +14,9 @@ declare global {
 
 export default function BackgroundCanvas() {
   const { theme, resolvedTheme } = useTheme();
-  const mounted = useHydrated();
+  // Decoration only, so an embedded simulation does not pay for it.
+  const embedded = usePathname().startsWith('/embed/');
+  const mounted = useHydrated() && !embedded;
   const [tweenLoaded, setTweenLoaded] = useState(false);
   const [easeLoaded, setEaseLoaded] = useState(false);
 
