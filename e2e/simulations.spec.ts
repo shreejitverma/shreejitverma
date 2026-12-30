@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { SIMULATIONS } from '../app/lib/simulations/catalog';
+import { pageHeading, searchTitle } from '../app/lib/simulations/seo';
 import { SITE, isIgnoredConsoleError } from './helpers';
 
 // Chromium on macOS scrolls the page on End; the caret moves with Cmd+Right.
@@ -340,6 +341,23 @@ test.describe('Running a simulation', () => {
     await expect(figure.getByRole('listitem').filter({ hasText: 'Stock only' })).toHaveCount(wide ? 0 : 1);
   });
 
+  test('topic pages lead to every simulation in them, and each simulation leads back', async ({ page }) => {
+    await page.goto('/simulations/topics/options');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Options Calculators');
+    const list = page.getByRole('region', { name: 'Which one do you need?' });
+    await expect(list.getByRole('link')).toHaveCount(SIMULATIONS.filter((s) => s.category === 'options').length);
+    await list.getByRole('link', { name: 'Delta Hedging Simulator' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Delta Hedging Simulator');
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Options and volatility' }).click();
+    await expect(page).toHaveURL(/\/simulations\/topics\/options$/);
+  });
+
+  test('a guide links the subjects it mentions', async ({ page }) => {
+    await page.goto('/simulations/wacc');
+    await page.getByRole('article', { name: 'Understanding WACC' }).getByRole('link', { name: 'capital asset pricing model' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Beta Calculator');
+  });
+
   test('the guide is one jump away and quotes the result on screen', async ({ page }) => {
     await page.goto('/simulations/black-scholes');
     const call = await headline(page).textContent();
@@ -377,7 +395,8 @@ test.describe('Every simulation page', () => {
           return { title: doc.title, description: meta('description'), canonical: doc.querySelector('link[rel="canonical"]')?.getAttribute('href'), h1: [...doc.querySelectorAll('h1')].map((h) => h.textContent), types: [...doc.querySelectorAll('main script[type="application/ld+json"]')].map((x) => JSON.parse(x.textContent!)['@graph'][0]['@type']).flat(), headline: doc.querySelector('[data-testid="headline"]')?.textContent };
         }, await response.text());
         expect(seen.canonical).toBe(`${SITE}${path}`);
-        expect(seen.h1).toEqual([s.title]);
+        expect(seen.h1).toEqual([pageHeading(s.slug)]);
+        expect(seen.title).toBe(`${searchTitle(s.slug)} | Shreejit Verma`);
         expect(seen.description.length, path).toBeGreaterThan(80);
         expect(seen.types).toContain('WebApplication');
         expect(seen.headline, path).toMatch(/\S/);

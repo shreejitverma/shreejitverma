@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import type { ReactNode } from 'react';
 import SiteNav from './SiteNav';
 import SiteFooter from './SiteFooter';

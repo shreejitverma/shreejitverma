@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SIMULATIONS } from '../app/lib/simulations/catalog';
+import { SIMULATION_PAGES } from '../app/lib/agent/pages';
 import { ARTICLES, PAGES, SITE, TARGETS_LOOPBACK, instant } from './helpers';
 
 // Crawl efficiency: honest sitemap dates, revalidation with 304s, and the
@@ -25,13 +25,13 @@ test.describe('Sitemap dates', () => {
         lastmod: u.getElementsByTagName('lastmod')[0]?.textContent ?? null,
       }));
     });
-    const articleDates = new Map(
-      ARTICLES.map(({ path, published, updated }) => [`${SITE}${path}`, instant(updated ?? published).toISOString().slice(0, 10)]),
+    const dates = new Map(
+      [...ARTICLES, ...SIMULATION_PAGES.map((p) => ({ path: p.path, published: p.published!, updated: p.updated }))].map(({ path, published, updated }) => [`${SITE}${path}`, instant(updated ?? published).toISOString().slice(0, 10)]),
     );
-    const expectedLocations = [...PAGES.map(({ canonical }) => canonical), ...SIMULATIONS.map(({ slug }) => `${SITE}/simulations/${slug}`), `${SITE}/Shreejit_Verma_Resume.pdf`].sort();
+    const expectedLocations = [...PAGES.map(({ canonical }) => canonical), ...SIMULATION_PAGES.map(({ path }) => `${SITE}${path}`), `${SITE}/Shreejit_Verma_Resume.pdf`].sort();
     expect(entries.map(({ loc }) => loc).sort()).toEqual(expectedLocations);
     for (const { loc, lastmod } of entries) {
-      const published = articleDates.get(loc);
+      const published = dates.get(loc);
       if (published) {
         expect(lastmod, loc).not.toBeNull();
         expect(new Date(lastmod!).toISOString().slice(0, 10), loc).toBe(published);

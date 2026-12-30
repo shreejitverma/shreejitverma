@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { Calendar, Github, GraduationCap, Linkedin, Menu, X } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { CONTACT } from '@/app/lib/profile';

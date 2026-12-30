@@ -1,3 +1,4 @@
+import Link from '@/app/components/PageLink';
 import type { Metadata } from 'next';
 import ArticleLayout from '@/app/components/ArticleLayout';
 import { SITE_URL } from '@/app/lib/profile';
@@ -138,6 +139,11 @@ T          = 10 days (base horizon)
 ES_T(P)    = ES with all risk factors shocked
 ES_T(P, j) = ES with only factors whose liquidity horizon is at least LH_j shocked`}</code>
       </pre>
+      <p>
+        To see the scaling on real numbers, try the{' '}
+        <Link href='/simulations/var-expected-shortfall'>VaR and expected shortfall calculator</Link>, which includes these
+        horizons and a backtest.
+      </p>
       <p>
         Stress calibration adds a second layer. The bank picks a <strong>reduced set</strong> of risk factors that has
         a long enough history to cover the stress period and that explains at least 75% of the full model&apos;s ES. ES is

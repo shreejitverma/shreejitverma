@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { Mail } from 'lucide-react';
 import { CONTACT, HEADLINE } from '@/app/lib/profile';
 

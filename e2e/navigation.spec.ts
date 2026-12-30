@@ -78,3 +78,17 @@ test.describe('Navigation and interactions', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 });
+
+test.describe('Prefetching', () => {
+  test('a page is fetched ahead only when a visitor points at its link', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'hover needs a mouse');
+    const fetched: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('_rsc=')) fetched.push(new URL(r.url()).pathname); });
+    await page.goto('/simulations/wacc');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(1000);
+    expect(fetched).toEqual([]);
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Finance simulations' }).hover();
+    await expect.poll(() => fetched).toContain('/simulations');
+  });
+});

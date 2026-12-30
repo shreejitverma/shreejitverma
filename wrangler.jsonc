@@ -51,6 +51,16 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["DOQueueHandler", "AuthStore"] }
   ],
+  // Workers Cache (https://developers.cloudflare.com/workers/cache/) in front
+  // of the prerendered pages only. The default entrypoint decides per request
+  // (worker/edge-cache.ts) and must run every time: the cache key is the path,
+  // not the Accept header, so caching it would mix up HTML and Markdown.
+  // The Worker version is part of the key, so a deploy starts empty and needs
+  // no purge; keep `cross_version_cache` unset.
+  "exports": {
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "StaticPages": { "type": "worker", "cache": { "enabled": true } }
+  },
   // next/image optimization through Cloudflare Images.
   "images": { "binding": "IMAGES" },
   // Workers Logs for every request, plus traces and Issues (grouped
@@ -69,9 +79,6 @@
   // headroom. An exceeded cap shows up in Issues as error 1102.
   "limits": { "cpu_ms": 5000 }
   // Deliberately not set:
-  // - Workers Cache ("cache"): its key is the path, not the Accept header, so
-  //   it would serve the Markdown twin (next.config.ts) to browsers or the
-  //   HTML to agents; OpenNext already caches ISR pages (open-next.config.ts).
   // - Smart Placement: pages and the regional ISR cache are served at the
   //   location nearest the reader; moving execution toward R2 would add a
   //   network hop to every cache hit.

@@ -1,3 +1,4 @@
+import Link from '@/app/components/PageLink';
 import type { Metadata } from 'next';
 import { ArrowDown, Github } from 'lucide-react';
 import ArticleLayout from '@/app/components/ArticleLayout';
@@ -128,6 +129,12 @@ export default function TrishulCaseStudy() {
           should be read as design-level evidence rather than production latency.
         </li>
       </ul>
+
+      <p>
+        The quoting logic can be tried in the browser: the{' '}
+        <Link href='/simulations/market-making'>market making simulator</Link> runs an inventory-aware Avellaneda-Stoikov
+        maker against a symmetric one.
+      </p>
 
       <h2 id='next'>What I would do next</h2>
       <ul>

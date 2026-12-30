@@ -1,17 +1,22 @@
+import { Fragment } from 'react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { notFound } from 'next/navigation';
 import { ArrowDown, ArrowRight, ExternalLink } from 'lucide-react';
 import SiteNav from '@/app/components/SiteNav';
 import SiteFooter from '@/app/components/SiteFooter';
 import { AuthorPanel, panel } from '@/app/open-source/shared';
-import { CATEGORIES, SIMULATIONS, SIMULATIONS_PATH, findSimulation, relatedSimulations, simulationPath } from '@/app/lib/simulations/catalog';
+import { CATEGORIES, SIMULATIONS, SIMULATIONS_PATH, findSimulation, relatedSimulations, simulationPath, topicPath, updatedOn } from '@/app/lib/simulations/catalog';
 import { GUIDES, fillGuide } from '@/app/lib/simulations/guides';
 import { loadDefinition } from '@/app/lib/simulations/registry';
+import { pageHeading, searchDescription, searchTitle } from '@/app/lib/simulations/seo';
+import { TOPICS } from '@/app/lib/simulations/topics';
+import { HEADLINE } from '@/app/lib/profile';
 import { socialMetadata } from '@/app/lib/seo';
 import { simulationGraph } from '@/app/lib/structured-data';
 import { GUIDE_ID, GuideArticle } from '../components/GuideArticle';
 import { RunnerLoader } from '../components/RunnerLoader';
+import { ShareTools } from '../components/ShareTools';
 import { SimulationCard } from '../components/SimulationCard';
 import { REGION_LABELS } from '../components/regions';
 
@@ -24,8 +29,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const entry = findSimulation((await params).slug);
   if (!entry) return {};
   const path = simulationPath(entry.slug);
-  const title = `${entry.title} Simulator`;
-  const description = `${entry.summary}. Free and interactive, with live charts, sensitivity analysis, goal seek, and the formulas behind it.`;
+  const title = searchTitle(entry.slug);
+  const description = searchDescription(entry.slug);
   return {
     title,
     description,
@@ -40,37 +45,43 @@ export default async function SimulationPage({ params }: Props) {
   const entry = findSimulation((await params).slug);
   const definition = entry && (await loadDefinition(entry.slug));
   if (!entry || !definition) notFound();
-  const category = CATEGORIES[entry.category];
+  const topic = TOPICS[entry.category];
+  const heading = pageHeading(entry.slug);
+  const updated = updatedOn(entry.slug);
+  const related = relatedSimulations(entry);
+  const more = SIMULATIONS.filter((s) => s.category === entry.category && s.slug !== entry.slug && !related.includes(s));
   const guide = fillGuide((await GUIDES[entry.module]())[entry.slug], definition, entry.region === 'in' ? 'INR' : 'USD');
 
   return (
     <>
       <SiteNav />
       <main className='relative z-10 mx-auto max-w-7xl px-4 pb-20 pt-28 sm:px-6'>
-        <script type='application/ld+json' dangerouslySetInnerHTML={{ __html: JSON.stringify(simulationGraph(entry, definition.about)) }} />
+        <script type='application/ld+json' dangerouslySetInnerHTML={{ __html: JSON.stringify(simulationGraph(entry, definition.about, definition.sources)) }} />
         <nav aria-label='Breadcrumb' className='mb-6 text-sm'>
           <ol className='flex flex-wrap items-center gap-2 text-muted-foreground'>
             <li><Link href='/' className='transition-colors hover:text-primary'>Home</Link></li>
             <li aria-hidden='true'>/</li>
             <li><Link href={SIMULATIONS_PATH} className='transition-colors hover:text-primary'>Simulations</Link></li>
             <li aria-hidden='true'>/</li>
+            <li><Link href={topicPath(entry.category)} className='transition-colors hover:text-primary'>{CATEGORIES[entry.category].title}</Link></li>
+            <li aria-hidden='true'>/</li>
             <li aria-current='page' className='text-foreground'>{entry.title}</li>
           </ol>
         </nav>
 
         <header className='mb-8 max-w-4xl'>
-          <p className='mb-2 font-mono text-xs text-primary'>
-            <Link href={`${SIMULATIONS_PATH}#${entry.category}`} className='hover:underline underline-offset-4'>{category.title}</Link>
-            {entry.region !== 'global' && ` · ${REGION_LABELS[entry.region]} rules`}
-          </p>
-          <h1 className='mb-3 text-3xl font-bold leading-tight tracking-tight text-foreground md:text-5xl'>{entry.title}</h1>
+          {entry.region !== 'global' && <p className='mb-2 font-mono text-xs text-primary'>{REGION_LABELS[entry.region]} rules</p>}
+          <h1 className='mb-3 text-3xl font-bold leading-tight tracking-tight text-foreground md:text-5xl'>{heading}</h1>
           <p className='leading-relaxed text-muted-foreground md:text-lg'>{definition.about}</p>
+          <p className='mt-3 text-sm text-muted-foreground'>
+            By <Link href='/' rel='author' className='text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary'>{HEADLINE.name}</Link>, quantitative developer. Updated <time dateTime={updated}>{new Date(`${updated}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })}</time>.
+          </p>
           <a href={`#${GUIDE_ID}`} className='no-print mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline'>Read the guide <ArrowDown className='h-4 w-4' aria-hidden='true' /></a>
         </header>
 
         <RunnerLoader module={entry.module} slug={entry.slug} title={entry.title} region={entry.region} />
 
-        <GuideArticle guide={guide} title={entry.title} />
+        <GuideArticle guide={guide} title={entry.title} slug={entry.slug} />
 
         <div className='mt-14 grid gap-6 lg:grid-cols-2'>
           <section aria-labelledby='reading' className={`${panel} p-6`}>
@@ -107,15 +118,23 @@ export default async function SimulationPage({ params }: Props) {
           )}
         </div>
 
-        <section aria-labelledby='next' className='no-print mb-16 mt-14'>
+        <section aria-labelledby='next' className='no-print mb-14 mt-14'>
           <div className='mb-5 flex flex-wrap items-baseline justify-between gap-3'>
             <h2 id='next' className='text-2xl font-bold text-foreground'>Try next</h2>
             <Link href={SIMULATIONS_PATH} className='inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline'>All {SIMULATIONS.length} simulations <ArrowRight className='h-4 w-4' aria-hidden='true' /></Link>
           </div>
           <ul className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-            {relatedSimulations(entry).map((other) => <li key={other.slug}><SimulationCard entry={other} heading='h3' /></li>)}
+            {related.map((other) => <li key={other.slug}><SimulationCard entry={other} heading='h3' /></li>)}
           </ul>
+          {more.length > 0 && (
+            <p className='mt-6 text-sm leading-loose text-muted-foreground'>
+              More <Link href={topicPath(entry.category)} className='font-semibold text-foreground underline decoration-border underline-offset-4 hover:text-primary'>{topic.heading}</Link>:{' '}
+              {more.map((other, i) => <Fragment key={other.slug}>{i > 0 && ', '}<Link href={simulationPath(other.slug)} className='text-primary underline decoration-border underline-offset-4 hover:decoration-primary'>{other.title}</Link></Fragment>)}.
+            </p>
+          )}
         </section>
+
+        <div className='mb-14'><ShareTools slug={entry.slug} title={heading} updated={updated} /></div>
 
         <AuthorPanel closing='These simulations are the working models behind that kind of job, built so you can take them apart.' />
       </main>

@@ -13,12 +13,12 @@ import type { SitePage } from './pages';
 export function webMcpScript(pages: Pick<SitePage, 'path' | 'title' | 'summary'>[]): string {
   return `(() => {
   const mc = document.modelContext || navigator.modelContext;
-  if (!mc || typeof mc.registerTool !== 'function') return;
+  if (!mc || typeof mc.registerTool !== 'function' || location.pathname.startsWith('/embed/')) return;
   const pages = ${JSON.stringify(pages)};
   const known = new Set(pages.map((p) => p.path));
   const pagePath = (path) => {
     const value = typeof path === 'string' ? (path.split('#')[0] || '/') : '';
-    if (!known.has(value) && !/^\\/simulations\\/[a-z0-9-]+$/.test(value)) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
+    if (!known.has(value) && !/^\\/simulations\\/(topics\\/)?[a-z0-9-]+$/.test(value)) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
     return value;
   };
   const get = async (url, init) => {

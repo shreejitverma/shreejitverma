@@ -8,6 +8,9 @@ This document explains how they are built, how to add one, and what has to be up
 | Path | What it holds |
 |---|---|
 | `app/lib/simulations/catalog.ts` | Titles, summaries, categories, search keywords, and role tracks. No formulas, so it is cheap to import. |
+| `app/lib/simulations/seo.ts` | The search title, page heading, and description of each simulation, worded the way people search. |
+| `app/lib/simulations/topics.ts` | The text of the topic pages at `/simulations/topics/<slug>`. |
+| `app/lib/simulations/cross-links.ts` | Phrases that link one guide to another simulation. |
 | `app/lib/simulations/defs/*.ts` | The models: typed inputs, a pure `compute`, presets, formulas, insights, assumptions, and sources. Each file is one code-split chunk. |
 | `app/lib/simulations/math/*.ts` | Distributions, linear algebra, time value of money, and option pricing. |
 | `app/lib/simulations/guides/*.ts` | The written guide on each page: the idea, how it works, a worked example, where it is used, and common mistakes. Rendered on the server only, so the text is never in the client bundle. |
@@ -23,6 +26,7 @@ One definition drives every surface, so the page, the API, and the tests cannot 
 1. Add a `define({ ... })` entry to the right file in `defs/`.
    Percent inputs are entered as `5` and divided by 100 in `compute`; results with a `pct` format are decimals.
 2. Add its row to `catalog.ts`, and raise the count in `tests/unit/simulations-catalog.test.ts`.
+   Add its search title and description to `seo.ts`, its question to its topic in `topics.ts`, and any phrase that should link to it to `cross-links.ts`.
 3. Write its guide in the matching file in `guides/`.
    Never type a figure from the model into the worked example: use a token, as described below.
 4. Add an accuracy test to `tests/unit/simulations-accuracy.test.ts` with an expected value from outside this codebase: a published example, a reference library, or an identity that must hold.
@@ -79,3 +83,23 @@ Commas are accepted only between thousands, Western (1,250,000) or Indian (12,50
 
 The server caps the inputs named `paths` at 1,000 and `steps` at 260 per request, to stay far inside the Worker's CPU limit.
 Delta hedging's `rebalances` (at most 500) is deliberately not capped, because a full run stays far below the Worker's 5 s CPU limit.
+
+## Search engines and AI assistants
+
+- The title before the colon in `seo.ts` is also the page's `<h1>`. Descriptions stay under 160 characters and share no ending, because search engines rewrite or ignore boilerplate.
+- When a model, a figure, or a guide changes in a way a reader would notice, add the slug and date to `UPDATED` in `catalog.ts`. It sets the visible date, `dateModified`, and the sitemap's `lastmod`. Never use the build date.
+- Do not add ratings or reviews to the structured data unless they are real and shown on the page.
+- Topic pages exist to help a reader choose. Do not add pages that differ only in a keyword: search engines treat them as scaled content abuse.
+
+## Embedding and citing
+
+`/embed/simulations/<slug>` is the simulation alone, for an `<iframe>` on another site.
+Visitors get the code, and APA and BibTeX citations, from the panel at the bottom of each full page (`app/simulations/components/ShareTools.tsx`).
+
+- `?theme=light` or `?theme=dark` (the default) sets the theme. It is read from the URL and never stored.
+- Inputs work as in a share link: `/embed/simulations/black-scholes?sigma=40&theme=light`.
+- Copied links and CSV files made in an embed point at the full page, with the same inputs.
+- The page is `noindex, follow` with the full page as its canonical URL, and is not in the sitemap or the Markdown routes.
+- The copied code must never contain an `<a>` link: Google treats links in distributed widget code as link spam. The credit link is inside the frame.
+- Never send `X-Frame-Options` or a `frame-ancestors` policy for `/embed/`. Only `/oauth/authorize` and `/claim` forbid framing.
+- Browsers block the clipboard in most frames, so "Copy link" also shows the link, selected.

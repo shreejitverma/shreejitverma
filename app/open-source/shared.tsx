@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import { ArrowRight, Mail } from 'lucide-react';
 import { CONTACT, HEADLINE } from '@/app/lib/profile';
 import type { KbPath } from '@/app/lib/open-source';

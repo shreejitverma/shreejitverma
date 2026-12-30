@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/app/components/PageLink';
 import type { ReactNode } from 'react';
 import { simulationPath, type CatalogEntry } from '@/app/lib/simulations/catalog';
 import { REGION_LABELS } from './regions';
@@ -10,7 +10,7 @@ export function SimulationCard({ entry, heading: Heading, action }: { entry: Cat
     <article className='group relative flex h-full flex-col rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/50'>
       <div className='flex items-start justify-between gap-2'>
         <Heading className='font-semibold leading-snug text-foreground'>
-          <Link href={simulationPath(entry.slug)} prefetch={false} className='outline-none transition-colors after:absolute after:inset-0 after:rounded-2xl group-hover:text-primary focus-visible:after:outline-2 focus-visible:after:outline-primary'>{entry.title}</Link>
+          <Link href={simulationPath(entry.slug)} className='outline-none transition-colors after:absolute after:inset-0 after:rounded-2xl group-hover:text-primary focus-visible:after:outline-2 focus-visible:after:outline-primary'>{entry.title}</Link>
         </Heading>
         {action}
       </div>

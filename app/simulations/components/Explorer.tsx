@@ -1,8 +1,9 @@
 'use client';
 
+import Link from '@/app/components/PageLink';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Search, Star, X } from 'lucide-react';
-import { CATEGORIES, SIMULATIONS, findSimulation, searchSimulations, type CatalogEntry, type CategoryId } from '@/app/lib/simulations/catalog';
+import { CATEGORIES, SIMULATIONS, findSimulation, searchSimulations, topicPath, type CatalogEntry, type CategoryId } from '@/app/lib/simulations/catalog';
 import type { Region } from '@/app/lib/simulations/types';
 import { SimulationCard } from './SimulationCard';
 import { control } from './Inputs';
@@ -91,7 +92,7 @@ export function Explorer() {
             return entries.length > 0 && (
               <section key={id} id={id} aria-labelledby={`${id}-title`} className='scroll-mt-52 sm:scroll-mt-44'>
                 <div className='mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1'>
-                  <h2 id={`${id}-title`} className='text-2xl font-bold text-foreground'>{CATEGORIES[id].title}</h2>
+                  <h2 id={`${id}-title`} className='text-2xl font-bold text-foreground'><Link href={topicPath(id)} className='underline-offset-4 transition-colors hover:text-primary hover:underline'>{CATEGORIES[id].title}</Link></h2>
                   <p className='text-sm text-muted-foreground'>{CATEGORIES[id].blurb}</p>
                 </div>
                 <ul className={grid}>{entries.map(card)}</ul>
