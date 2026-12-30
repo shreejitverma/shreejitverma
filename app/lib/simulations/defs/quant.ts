@@ -1,4 +1,4 @@
-import { DATA_INPUTS, histogram, near } from './shared';
+import { DATA_INPUTS, above, atLeast, histogram, near } from './shared';
 import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation, sampleData } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { formatValue, linspace, metric as m, n, p, range } from '../format';
@@ -28,7 +28,7 @@ export const quant = [
       // Method of moments: excess kurtosis 6/(ν-4), floored so ν stays finite.
       const df = Math.min(200, Math.max(4.1, 4 + 6 / Math.max(kurt, 0.01)));
       const st = sd * Math.sqrt((df - 2) / df);
-      const count = Math.max(1, Math.round(sorted.length * e));
+      const count = Math.max(1, Math.round(sorted.length * e + 1e-9));
       const hist = { v: -quantileSorted(sorted, a), es: -mean(sorted.slice(0, count)) };
       const norm = { v: -(mu + sd * normInv(a)), es: -mu + (sd * normPdf(normInv(e))) / e };
       const tq = tInv(e, df);
@@ -56,7 +56,7 @@ export const quant = [
         verdict: { tone: rejected && tone === 'good' ? 'warn' : tone, title: rejected && tone === 'good' ? `${light}, but the model is rejected` : light, text: `${hits} ${hits === 1 ? 'exception' : 'exceptions'} in ${T} days against ${n(T * a, 1)} expected. ${finding}${tone === 'good' ? '' : ' Under the Basel rule, 99% VaR over 250 days, this zone raises the capital multiplier.'}` },
         charts: [{ type: 'bar', title: 'Distribution of daily returns', x: { label: 'Daily return' }, y: { label: 'Days', format: 'int' }, categories: bins.centers.map((c) => p(c, 1)), series: [{ name: 'Days', values: bins.counts }] }, { type: 'line', title: 'Backtest: daily loss against the VaR forecast', x: { label: 'Day', format: 'int' }, y: { label: 'Loss', format: 'pct' }, series: [{ name: 'Daily loss', points: series.map((x) => [x.i, x.loss]) }, { name: 'VaR forecast', points: series.map((x) => [x.i, x.limit]) }] }],
         tables: [{ title: 'Methods compared, one day', columns: [{ label: 'Method' }, { label: `VaR ${n(v.varLevel)}%`, format: 'money0' }, { label: `ES ${n(v.esLevel)}%`, format: 'money0' }, { label: 'ES / VaR', format: 'num2' }], rows: [['Historical simulation', cash(hist.v), cash(hist.es), ratio(hist.es, hist.v)], ['Normal', cash(norm.v), cash(norm.es), ratio(norm.es, norm.v)], [`Student t, ${n(df, 1)} df`, cash(stud.v), cash(stud.es), ratio(stud.es, stud.v)]] }],
-        warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(sorted.length * e < 10 ? [`Only ${count} observations fall in the ES tail, so the historical estimate is noisy.`] : [])],
+        warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(above(10, sorted.length * e) ? [`Only ${count} observations fall in the ES tail, so the historical estimate is noisy.`] : [])],
       };
     },
     formulas: [{ name: 'VaR', expr: 'VaR_α = -quantile_(1-α)(P&L)' }, { name: 'Expected shortfall', expr: 'ES_α = E[ -P&L | P&L beyond the quantile ]' }, { name: 'Kupiec', expr: 'LR = -2 ln[ p^x(1-p)^(T-x) / (x/T)^x (1-x/T)^(T-x) ]' }],
@@ -237,13 +237,13 @@ export const quant = [
       const [mu, s] = [v.mu / 100, v.sigma / 100];
       const edge = !bet ? mu : near(q * b, (1 - q) * l) ? 0 : q * b - (1 - q) * l;
       const full = edge <= 0 ? 0 : bet ? q / l - (1 - q) / b : mu / (s * s);
-      const growth = (f: number) => (bet ? (1 - f * l <= 0 ? -Infinity : q * Math.log1p(f * b) + (1 - q) * Math.log1p(-f * l)) : f * mu - (f * f * s * s) / 2);
+      const growth = (f: number) => (bet ? (atLeast(f * l, 1) ? -Infinity : q * Math.log1p(f * b) + (1 - q) * Math.log1p(-f * l)) : f * mu - (f * f * s * s) / 2);
       const used = (full * v.fraction) / 100;
       const g = growth(used);
       const draw = normalSampler(v.seed);
       const levels = [...new Set([0.5, 1, 2, v.fraction / 100])].slice(0, 4);
       const shocks = range(1, v.rounds).map(() => draw());
-      const wealth = (f: number): [number, number][] => { let x = 0; return [[0, 1], ...shocks.map((z, i): [number, number] => { if (bet) { const change = normCdf(z) < q ? 1 + f * b : 1 - f * l; x = change <= 0 ? -Infinity : x + Math.log(change); } else x += f * mu - (f * f * s * s) / 2 + f * s * z; return [i + 1, Math.exp(x)]; })]; };
+      const wealth = (f: number): [number, number][] => { let x = 0; return [[0, 1], ...shocks.map((z, i): [number, number] => { if (bet) { const won = normCdf(z) < q; const change = won ? 1 + f * b : 1 - f * l; x = !won && atLeast(f * l, 1) ? -Infinity : x + Math.log(change); } else x += f * mu - (f * f * s * s) / 2 + f * s * z; return [i + 1, Math.exp(x)]; })]; };
       const share = full > 0 ? g / growth(full) : null; // of the maximum growth; -Infinity when one loss takes everything
       const flat = share !== null && Math.abs(share) < 1e-9;
       const grows = share !== null && share > 0 && !flat;
@@ -327,7 +327,7 @@ export const quant = [
       const eta = (v.eta * unit) / (0.01 * v.adv);
       const gamma = (v.gamma * unit) / (0.1 * v.adv);
       const tilde = eta - (gamma * tau) / 2;
-      if (!(tilde > 0)) throw new InputError('Permanent impact dominates at this slice length. Use more slices or a larger temporary coefficient.', 'gamma');
+      if (!(tilde > 1e-9 * eta)) throw new InputError('Permanent impact dominates at this slice length. Use more slices or a larger temporary coefficient.', 'gamma');
       const X = v.qty;
       const holdings = (lambda: number) => { const k2 = (lambda * sigma ** 2) / tilde; const kappa = Math.acosh(1 + (k2 * tau * tau) / 2) / tau; return { kappa, x: range(0, v.n).map((j) => (kappa * v.days < 1e-6 ? X * (1 - j / v.n) : kappa * v.days > 600 ? X * Math.exp(-kappa * j * tau) * (j === v.n ? 0 : 1) : (X * Math.sinh(kappa * (v.days - j * tau))) / Math.sinh(kappa * v.days))) }; };
       const cost = (x: number[], slice = tau) => { let [e, r] = [half * X + (gamma * X * X) / 2, 0]; for (let j = 1; j < x.length; j++) { const trade = x[j - 1] - x[j]; e += ((eta - (gamma * slice) / 2) / slice) * trade ** 2; r += slice * x[j] ** 2; } return { e, sd: sigma * Math.sqrt(r) }; };

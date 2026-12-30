@@ -1,6 +1,7 @@
 // The words of the rates models must agree with their numbers.
 
 import { describe, expect, it } from 'vitest';
+import { describeSimulation } from '@/app/lib/simulations/api';
 import { rates } from '@/app/lib/simulations/defs/rates';
 import { defaultsOf, resolveValues } from '@/app/lib/simulations/fields';
 import type { LineChart, Result } from '@/app/lib/simulations/types';
@@ -15,6 +16,11 @@ function run(slug: string, input: Record<string, unknown> = {}): Result & { of: 
 const words = (r: Result) => `${r.verdict!.title}. ${r.verdict!.text}`;
 
 describe('bond-valuation', () => {
+  it('a price exactly half a percent from par is no longer near par', () => {
+    for (const [face, clean, title] of [[2, 1.99, 'Trades at a discount'], [6, 5.97, 'Trades at a discount'], [1000, 995, 'Trades at a discount'], [1000, 1005, 'Trades at a premium'], [1000, 1004.9, 'Trades near par']] as const) {
+      expect(run('bond-valuation', { mode: 'yield', face, clean, coupon: 4, t: 5 }).verdict!.title, String(clean)).toBe(title);
+    }
+  });
   it('a bond at par yields its coupon, neither above nor below', () => {
     for (const input of [{ mode: 'yield', clean: 1000 }, { mode: 'price', y: 4.5 }]) {
       expect(words(run('bond-valuation', input))).toBe('Trades near par. The coupon equals the 4.5% yield the market requires.');
@@ -59,6 +65,15 @@ it('caps-floors-swaptions: Black-76 has a delta below a forward of one basis poi
   // An option that is certain to be exercised moves one for one, so its DV01 is notional x annuity x 1 bp.
   const r = run('caps-floors-swaptions', { product: 'receiver', model: 'black', forward: 0.005, strike: 4 });
   expect(r.of('delta').value as number).toBeCloseTo(-10_000_000 * (r.of('annuity').value as number) * 1e-4, 3);
+});
+
+it('interest-rate-tree: a lowest node of exactly zero is not negative', () => {
+  // Quarterly steps of half the annual volatility: 3.3% less three of 1.1%.
+  for (const [r0, sigma, periods] of [[3.3, 220, 3], [0.7, 20, 7], [2.2, 110, 4], [0.6, 40, 3]]) {
+    const r = run('interest-rate-tree', { r0, sigma, periods, alpha: 0, drift: 0, dt: '0.25' });
+    expect(r.of('low').value).toBeCloseTo(0, 12);
+    expect([r.of('low').tone, r.warnings], String(r0)).toEqual([undefined, []]);
+  }
 });
 
 it('short-rate-models: the Feller condition holds at equality', () => {
@@ -106,8 +121,11 @@ describe('currency-forward', () => {
     expect(() => run('currency-forward', { rb: -5, end: '2047-01-04' })).toThrow(/negative rate/);
     expect(() => run('currency-forward', { rp: -5, end: '2047-01-04' })).toThrow(/negative rate/);
   });
-  it('the base currency amount is not in the page currency', () => {
-    expect(rates.find((x) => x.slug === 'currency-forward')!.inputs.notional).toMatchObject({ unit: 'none', min: 0, default: 1_000_000 });
+  it('the base currency amount is not in the page currency', async () => {
+    // What the API tells a caller about the input.
+    const described = await describeSimulation('currency-forward');
+    const { inputs } = described.body as { inputs: { id: string }[] };
+    expect(inputs.find((x) => x.id === 'notional')).toMatchObject({ unit: 'none', min: 0, default: 1_000_000 });
   });
 });
 

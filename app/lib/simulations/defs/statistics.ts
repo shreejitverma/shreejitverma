@@ -1,4 +1,4 @@
-import { DATA_INPUTS, TAILS, curve, histogram, near, rejectionChart } from './shared';
+import { DATA_INPUTS, TAILS, above, curve, histogram, rejectionChart } from './shared';
 import { SAMPLE_NOTE, loadData, requireVariation } from '../data';
 import { choice, int, num, pct, rows } from '../fields';
 import { metric as m, n, p, range } from '../format';
@@ -216,7 +216,7 @@ export const statistics = [
         });
         const contributions = cells.map((c) => c.parts.reduce((t, [o, e]) => t + (o - e) ** 2 / e, 0));
         stat = sum(contributions);
-        if (cells.some((c) => c.parts.some(([, e]) => e < 5 && !near(e, 5)))) warnings.push('An expected count is below 5, so the chi-square approximation is weak. Merge sparse categories or use Fisher’s exact test.');
+        if (cells.some((c) => c.parts.some(([, e]) => above(5, e)))) warnings.push('An expected count is below 5, so the chi-square approximation is weak. Merge sparse categories or use Fisher’s exact test.');
         if (v.mode === 'independence') cramer = Math.sqrt(stat / (totalA + totalB));
         table = [{
           title: 'Observed against expected',

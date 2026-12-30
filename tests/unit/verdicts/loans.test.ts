@@ -37,6 +37,19 @@ describe('mortgage', () => {
   });
 });
 
+it('mortgage: refinancing for free at the same rate changes nothing', () => {
+  for (const extra of [0, 100, 500]) {
+    const r = run('mortgage', { refi: 6.4, cost: 0, extra });
+    expect([r.at('rnet').value, r.at('rnet').hint], String(extra)).toEqual([0, 'Same payoff date, after costs']);
+  }
+});
+
+it('hedge-fund-fees: a return that only reaches a soft hurdle earns no fee', () => {
+  for (const [mgmt, hurdle] of [[0, 2.2], [0.5, 3.3], [1, 1.1], [1.5, 2.2], [2, 3.3]]) for (const start of [100, 1000, 500_000_000]) {
+    expect(run('hedge-fund-fees', { start, hwm: start, mgmt, hurdle, ret: Number((mgmt + hurdle).toFixed(1)), kind: 'soft' }).at('inc').value, `${mgmt} + ${hurdle}`).toBe(0);
+  }
+});
+
 describe('loan-deferment', () => {
   it('takes its tone from the sign of the cost', () => {
     expect(run('loan-deferment').headline.tone).toBe('warn');

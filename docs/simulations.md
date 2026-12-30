@@ -45,6 +45,7 @@ Rules for `compute`:
 - Call `requireVariation` on a pasted series before dividing by its variance.
 - Return `null` for a ratio whose denominator is not above zero, such as debt to a negative EBITDA.
 - On a line chart, set `zones` for profit and loss around zero, and `band` to fill a percentile range.
+- Compare two computed amounts with `above`, `atLeast`, `minus`, or `near` from `defs/shared.ts` when a tie decides a verdict, a count, or a choice: 1.1 + 2.2 is more than 3.3 in floating point.
 - Set `heavy: true` for Monte Carlo models, so the analysis panel waits for a click.
 
 ## Data and privacy

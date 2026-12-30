@@ -1,4 +1,4 @@
-import { curve, near } from './shared';
+import { above, curve, minus, near } from './shared';
 import { bps, choice, date, flag, int, money, num, pct, rows, years } from '../fields';
 import { formatValue, linspace, metric as m, n, p, range } from '../format';
 import { addMonths, daysBetween, findRoots } from '../math/finance';
@@ -94,7 +94,7 @@ export const rates = [
         ytc = solveYield({ ...terms, t: v.callT, redemption: v.callPrice }, clean);
       }
       // Without a solution the yield to call is below -20% (price above the call price) or above 300%.
-      const callWorst = v.callable && (ytc === null ? clean > v.callPrice : ytc < y && !near(ytc, y));
+      const callWorst = v.callable && (ytc === null ? clean > v.callPrice : above(y, ytc));
       const ytw = callWorst ? ytc : y;
       const units = v.holding / v.face;
       const shifts = [-300, -200, -100, -50, 0, 50, 100, 200, 300];
@@ -110,7 +110,7 @@ export const rates = [
           m('mod', 'Modified duration', r.modified, 'num2', 'Percent price change for a 1-point yield move'), m('mac', 'Macaulay duration', r.macaulay, 'years'), m('conv', 'Convexity', r.convexity, 'num2'),
           m('dv01', 'DV01 of the holding', r.dv01 * units, 'money', 'Dollar change for a one basis point move'),
         ],
-        verdict: { tone: 'neutral', title: Math.abs(clean - v.face) < 0.005 * v.face ? 'Trades near par' : clean > v.face ? 'Trades at a premium' : 'Trades at a discount', text: `The coupon ${near(v.coupon / 100, y) ? 'equals' : v.coupon / 100 > y ? 'is above' : 'is below'} the ${p(y, 4)} yield the market requires.${callWorst ? ` The issuer has a reason to call${ytc === null ? '' : ', so quote the yield to call'}.` : ''}` },
+        verdict: { tone: 'neutral', title: above(0.005 * v.face, Math.abs(clean - v.face)) ? 'Trades near par' : clean > v.face ? 'Trades at a premium' : 'Trades at a discount', text: `The coupon ${near(v.coupon / 100, y) ? 'equals' : v.coupon / 100 > y ? 'is above' : 'is below'} the ${p(y, 4)} yield the market requires.${callWorst ? ` The issuer has a reason to call${ytc === null ? '' : ', so quote the yield to call'}.` : ''}` },
         charts: [{ type: 'line', title: 'Price against yield', x: { label: 'Yield', format: 'pct' }, y: { label: 'Clean price', format: 'money0' }, series: [{ name: 'Actual price', points: grid.map((g) => [g, dirtyPrice(terms, g) - accrued]) }, { name: 'Duration estimate only', points: grid.map((g) => [g, clean - r.modified * r.price * (g - y)]) }], refs: [{ axis: 'x', value: y, label: 'Yield to maturity' }], note: 'The gap between the curve and the straight line is convexity.' }],
         tables: [{ title: 'Parallel yield shocks', columns: [{ label: 'Shift', format: 'bps' }, { label: 'Yield', format: 'pct' }, { label: 'Clean price', format: 'money' }, { label: 'Change', format: 'pct' }, { label: 'Holding P&L', format: 'money0' }, { label: 'Duration + convexity estimate', format: 'pct' }], rows: shifts.map((s) => [s, y + s / 1e4, at(s), (at(s) - clean) / r.price, (at(s) - clean) * units, -r.modified * (s / 1e4) + 0.5 * r.convexity * (s / 1e4) ** 2]), highlight: [4], note: 'Percent changes are relative to the invoice price.' }],
         warnings: v.callable ? ['Duration here is to maturity. A callable bond near its call price has shorter, and possibly negative-convexity, behavior; use an option-adjusted model to hedge it.'] : [],
@@ -143,9 +143,9 @@ export const rates = [
       }
       const last = table.at(-1)!;
       const spans = (from: number, to: number) => points[0].t <= from && points.at(-1)!.t >= to;
-      const slope = spans(2, 10) ? (zeroAt(points, 10) - zeroAt(points, 2)) * 1e4 : null;
+      const slope = spans(2, 10) ? minus(zeroAt(points, 10), zeroAt(points, 2)) * 1e4 : null;
       const f5y5y = spans(5, 10) ? 2 * ((df[10] / df[20]) ** (1 / 10) - 1) : null;
-      const negative = table.some((r) => r[4] < 0);
+      const negative = table.some((r) => above(0, r[4]));
       return {
         headline: m('z', `${last[0]}-year zero rate`, last[3], 'pct4', 'Semiannual compounding'),
         metrics: [m('df', `${last[0]}-year discount factor`, last[2], 'num'), m('slope', '2s10s slope', slope, 'bps', 'The 10-year minus the 2-year par yield', slope !== null && slope < 0 ? 'warn' : undefined), m('fwd', '5y5y forward', f5y5y, 'pct4', 'The 5-year rate the curve implies for 5 years from now'), m('maxf', 'Highest 6-month forward', Math.max(...table.map((r) => r[4])), 'pct')],
@@ -322,10 +322,10 @@ export const rates = [
       const last = levels.at(-1)!;
       return {
         headline: m('mean', 'Expected rate at the last step', mean(v.periods), 'pct4'),
-        metrics: [m('sd', 'Standard deviation at the last step', Math.sqrt(variance(v.periods * dt)) * 1e4, 'bps'), m('high', 'Highest node', last.at(-1)!, 'pct4'), m('low', 'Lowest node', last[0], 'pct4', undefined, last[0] < 0 ? 'warn' : undefined), m('horizon', 'Horizon', v.periods * dt, 'years')],
+        metrics: [m('sd', 'Standard deviation at the last step', Math.sqrt(variance(v.periods * dt)) * 1e4, 'bps'), m('high', 'Highest node', last.at(-1)!, 'pct4'), m('low', 'Lowest node', last[0], 'pct4', undefined, above(0, last[0]) ? 'warn' : undefined), m('horizon', 'Horizon', v.periods * dt, 'years')],
         charts: [{ type: 'lattice', title: 'Short-rate tree', format: 'pct', levels, note: 'Up and down moves are equally likely. Scroll sideways on a small screen.' }],
         tables: [{ title: 'Distribution by step', columns: [{ label: 'Step', format: 'int' }, { label: 'Years', format: 'num' }, { label: 'Mean', format: 'pct4' }, { label: 'Std dev', format: 'bps' }, { label: 'Low', format: 'pct4' }, { label: 'High', format: 'pct4' }], rows: levels.map((l, i) => [i, i * dt, mean(i), Math.sqrt(variance(i * dt)) * 1e4, l[0], l.at(-1)!]) }],
-        warnings: levels.some((l) => l[0] < 0) ? ['Some nodes are negative. A normal model allows this; use a lognormal model if you need a floor at zero.'] : [],
+        warnings: levels.some((l) => above(0, l[0])) ? ['Some nodes are negative. A normal model allows this; use a lognormal model if you need a floor at zero.'] : [],
       };
     },
     formulas: [{ name: 'Dynamics', expr: 'dr = λ dt + σ e^(-αt) dW' }, { name: 'Variance', expr: 'Var(rₜ) = σ² (1 - e^(-2αt)) / 2α' }],

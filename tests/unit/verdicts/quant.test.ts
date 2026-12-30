@@ -15,6 +15,12 @@ function run(slug: string, input: Record<string, unknown> = {}) {
 }
 
 describe('quant verdicts', () => {
+  it('Kelly: a stake of the whole bankroll is lost in one go, however it was reached', () => {
+    // Full Kelly on an even bet is 2p - 1, so 70% gives 40%, and 250% of that is everything.
+    for (const [prob, fraction] of [[70, 250], [75, 200], [90, 125], [70.5, 100 / 0.41]]) {
+      expect(run('kelly-criterion', { mode: 'bet', prob, odds: 1, loss: 100, fraction }).verdict!.title, String(prob)).toBe('One loss wipes you out');
+    }
+  });
   it('VaR: the words follow the Kupiec p-value and its direction', () => {
     const few = run('var-expected-shortfall', { varLevel: 85, window: 50 });
     // 3 exceptions against 7.5: LR = -2 ln[0.15^3 0.85^47 / (0.06^3 0.94^47)] = 3.96, above 3.84.

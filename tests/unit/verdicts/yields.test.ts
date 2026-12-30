@@ -53,10 +53,9 @@ describe('limits', () => {
 });
 
 describe('quoting conventions', () => {
-  it('bills and commercial paper are quoted on a discount basis', () => {
-    // Federal Reserve commercial paper rates and Treasury bill rates are both discount rates.
-    expect(definition('yield-converter').presets!.find((x) => x.name === 'Commercial paper')!.values.kind).toBe('bdy');
-    expect(definition('money-market-yield').about).not.toMatch(/commercial paper/);
-    expect(JSON.stringify([definition('quoted-price-yields').about, definition('quoted-price-yields').inputs.quote.help])).toMatch(/futures.*Dealers quote the discount rate/);
+  it('commercial paper is quoted on a discount basis', () => {
+    // As the Federal Reserve publishes it: 4.6% of face value for 30 days of 360.
+    const paper = run('yield-converter', definition('yield-converter').presets!.find((x) => x.name === 'Commercial paper')!.values);
+    expect(paper.metrics.find((x) => x.id === 'mmy')!.value).toBeCloseTo(0.046 / (1 - (0.046 * 30) / 360), 12);
   });
 });

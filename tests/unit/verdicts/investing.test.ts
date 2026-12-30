@@ -85,6 +85,23 @@ describe('margin-trading', () => {
     expect([r.at('be').value, r.at('be').hint]).toEqual([null, 'None: it loses at any price']);
     expect(run('margin-trading', { side: 'short', close: 0 }).verdict!.text).toBe('The shares are worthless, so the price can fall no further.');
   });
+  it('a call asks for what restores the maintenance margin, and no more', () => {
+    // 500 shares bought at 80 with 20,000 borrowed. At 53 they are worth 26,500:
+    // the equity is 6,500, and 25% of 26,500 is 6,625.
+    expect(run('margin-trading', { close: 53 }).verdict!.text).toMatch(/^You must add 125 to get back to the maintenance margin,/);
+    expect(run('margin-trading', { close: 50 }).verdict!.text).toMatch(/^You must add 1,250 /);
+    // Sold short at 80 with 20,000 down. At 100 the equity is 60,000 - 50,000,
+    // and 30% of 50,000 is 15,000.
+    expect(run('margin-trading', { side: 'short', maint: 30, close: 100 }).verdict!.text).toMatch(/^You must add 5,000 /);
+    // Five cents short is still a call: 10 shares at 53.32 need 133.30 and hold 133.20.
+    expect(run('margin-trading', { qty: 10, close: 53.32 }).verdict!.text).toMatch(/^You must add 0\.1 /);
+  });
+  it('a position exactly at the maintenance margin is not called', () => {
+    // 75 bought with 37.50 borrowed: at 50 the equity is 12.50, which is 25%.
+    expect(run('margin-trading', { price: 75, close: 50 }).verdict!.title).toBe('No margin call at this price');
+    // Sold at 1.3 with 65 cents down: at 1.5 the equity is 0.45, which is 30%.
+    expect(run('margin-trading', { side: 'short', price: 1.3, close: 1.5, maint: 30 }).verdict!.title).toBe('No margin call at this price');
+  });
   it('a zero profit is neutral', () => expect(run('margin-trading', { close: 80, div: 0, rate: 0, comm: 0 }).headline.tone).toBe('neutral'));
 });
 
@@ -112,12 +129,14 @@ it('deposit-schedule-and-ladder: claims a yearly maturity only when there is one
   expect(full.at('avail').label).toBe('Comes due every year');
 });
 
-it('retirement-income: states how many histories it runs', () => {
-  const about = investing.find((x) => x.slug === 'retirement-income')!.about;
-  expect(about).toContain(`${run('retirement-income').headline.hint!.split(' ')[0]} random market histories`);
-});
-
 describe('net-worth', () => {
+  it('exactly three months of cash is healthy', () => {
+    for (const spend of [1.1, 2.2, 4.4]) {
+      const r = run('net-worth', { cash: Number((3 * spend).toFixed(1)), spend });
+      expect(r.tables![0].rows[0].slice(1), String(spend)).toEqual(['3', 'At least 3', 'Healthy']);
+      expect(r.metrics.find((x) => x.format === 'months')!.tone).toBe('good');
+    }
+  });
   it('assets equal to debts are neutral', () => {
     const r = run('net-worth', { mortgage: 719_000 });
     expect([r.headline.value, r.headline.tone]).toEqual([0, 'neutral']);

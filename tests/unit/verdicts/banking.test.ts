@@ -15,6 +15,33 @@ function run(slug: string, input: Record<string, unknown> = {}) {
   return { ...result, metric, get: (id: string) => metric(id).value as number, words: `${result.verdict?.title}. ${result.verdict?.text}` };
 }
 
+describe('exact ties', () => {
+  it('synergies worth exactly the premium are not worth less', () => {
+    // 10% on 25 x 150 shares is 375; 50 of synergies after 25% tax at 10% is 375.
+    const r = run('merger-model', { premium: 10, tPrice: 25, tShares: 150, syn: 50, phase: 100, tax: 25 });
+    expect(r.get('syv')).toBeCloseTo(1, 12);
+    expect(r.metric('syv').tone).toBeUndefined();
+    expect(r.words).not.toContain('the premium is larger');
+  });
+  it('an EBITDA margin that falls to zero leaves no leverage multiple', () => {
+    // 30% less 5 points a year for 6 years, and 33% less 11 points for 3.
+    for (const [ebitda, revenue, margin, hold] of [[60, 200, -5, 6], [33, 100, -11, 3], [21, 100, -7, 3]]) {
+      expect(run('lbo-model', { ebitda, revenue, margin, hold, g: 0, tl: 1, notes: 0 }).metric('levN').value, `${margin} x ${hold}`).toBeNull();
+    }
+  });
+  it('debt and rollover that pay the whole price leave no sponsor to earn a return', () => {
+    for (const [ebitda, loan, rolled] of [[0.1, 0.1, 3], [0.1, 0.5, 1], [1.1, 2.2, 1.1], [3.3, 0.7, 2.2]]) {
+      const input = { ebitda, revenue: 5 * ebitda, entry: Number((loan + rolled).toFixed(1)), tl: loan, notes: 0, fees: 0, minCash: 0, roll: Number((rolled * ebitda).toFixed(2)) };
+      expect(() => run('lbo-model', input), `${ebitda} x ${input.entry}`).toThrow(/no sponsor equity/);
+    }
+  });
+  it('a raise and a pool that together make 100% leave nothing for the founders', () => {
+    for (const [pre, raise, pool] of [[1.3, 8.7, 13], [1.6, 18.4, 8], [2.6, 17.4, 13], [6, 4, 60]]) {
+      expect(() => run('cap-table', { rounds: [{ name: 'A', pre, raise, pool, pref: 1 }] }), `${raise} + ${pool}%`).toThrow(/take the whole company/);
+    }
+  });
+});
+
 describe('WACC', () => {
   it('does not call dear debt a benefit', () => {
     // 20% before tax is 15% after, above the cost of equity.

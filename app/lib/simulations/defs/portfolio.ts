@@ -1,4 +1,4 @@
-import { DATA_INPUTS, csvInput, histogram, near } from './shared';
+import { DATA_INPUTS, above, atLeast, csvInput, histogram, near } from './shared';
 import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
@@ -38,7 +38,7 @@ export const portfolio = [
       return {
         headline: m('beta', `Beta of ${data.names[v.asset - 1]}`, beta, 'num2'),
         metrics: [m('blo', `${n(v.conf)}% interval, low`, beta - t * fit.standardErrors[1], 'num2'), m('bhi', `${n(v.conf)}% interval, high`, beta + t * fit.standardErrors[1], 'num2'), m('req', 'CAPM required return', required, 'pct'), m('alpha', 'Alpha, annualized', alpha * per, 'pct', `p-value ${p(fit.pValues[0])}`, significant ? (alpha > 0 ? 'good' : 'bad') : undefined), m('adj', 'Blume-adjusted beta', adjusted, 'num2'), m('r2', 'R-squared', fit.rSquared, 'pct', 'Share of variance explained by the market'), m('vol', 'Total volatility', stdev(y) * Math.sqrt(per), 'pct'), m('idio', 'Idiosyncratic volatility', fit.residualStdError * Math.sqrt(per), 'pct')],
-        verdict: { tone: 'neutral', title: beta > 1.05 ? 'Amplifies the market' : beta < -0.05 ? 'Moves against the market' : beta <= 0.05 ? 'Barely follows the market' : beta < 0.95 ? 'Dampens the market' : 'Moves with the market', text: `${beta < -0.05 ? `A 1% market rise has gone with a ${n(-beta, 2)}% fall here.` : `A 1% market move has gone with a ${n(beta, 2)}% move here.`} ${significant ? 'Alpha is statistically different from zero in this sample.' : 'Alpha cannot be told apart from zero.'}` },
+        verdict: { tone: 'neutral', title: above(beta, 1.05) ? 'Amplifies the market' : above(-0.05, beta) ? 'Moves against the market' : atLeast(0.05, beta) ? 'Barely follows the market' : above(0.95, beta) ? 'Dampens the market' : 'Moves with the market', text: `${above(-0.05, beta) ? `A 1% market rise has gone with a ${n(-beta, 2)}% fall here.` : `A 1% market move has gone with a ${n(beta, 2)}% move here.`} ${significant ? 'Alpha is statistically different from zero in this sample.' : 'Alpha cannot be told apart from zero.'}` },
         charts: [{ type: 'scatter', title: 'Security characteristic line', x: { label: `${data.names[v.market - 1]} excess return`, format: 'pct' }, y: { label: `${data.names[v.asset - 1]} excess return`, format: 'pct' }, groups: [{ name: 'Returns', points: x.map((q, i) => [q, y[i]]) }], lines: [{ name: 'Fitted line', points: [[lo, alpha + beta * lo], [hi, alpha + beta * hi]] }] }, ...(rolling.length ? [{ type: 'line' as const, title: `Rolling beta, ${window} observations`, x: { label: 'Observation', format: 'int' as const }, y: { label: 'Beta', format: 'num2' as const }, series: [{ name: 'Rolling beta', points: rolling }], refs: [{ axis: 'y' as const, value: beta, label: 'Full sample' }] }] : [])],
         warnings: data.synthetic ? [SAMPLE_NOTE] : [],
       };
@@ -143,7 +143,7 @@ export const portfolio = [
       const best = (score: (w: number[]) => number, pick: (s: (typeof solved)[number]) => number[] | null) => solved.reduce<number[] | null>((top, s) => { const w = pick(s); if (!w || w.some((x) => x < -1e-9)) return top; const full = spread(s.ids, w); return !top || score(full) > score(top) + 1e-13 ? full : top; }, null);
       const normalize = (w: number[]) => { const t = w.reduce((a, b) => a + b, 0); return Math.abs(t) < 1e-12 ? null : w.map((x) => x / t); };
       const minVar = best((w) => -risk(w), (s) => normalize(matVec(s.inverse, s.ids.map(() => 1))))!;
-      const tangency = Math.max(...mu) > rf ? best((w) => (dot(w, mu) - rf) / risk(w), (s) => { const raw = matVec(s.inverse, s.ids.map((i) => mu[i] - rf)); return raw.reduce((a, b) => a + b, 0) > 0 ? normalize(raw) : null; }) : null;
+      const tangency = above(Math.max(...mu), rf) ? best((w) => (dot(w, mu) - rf) / risk(w), (s) => { const raw = matVec(s.inverse, s.ids.map((i) => mu[i] - rf)); return raw.reduce((a, b) => a + b, 0) > 0 ? normalize(raw) : null; }) : null;
       const target = (goal: number) => best((w) => -risk(w), (s) => {
         const gap = s.ids.map((i) => mu[i] - goal);
         const [low, high] = [Math.min(...gap), Math.max(...gap)];
@@ -165,7 +165,7 @@ export const portfolio = [
       const sharpe = (w: number[]) => (dot(w, mu) - rf) / risk(w);
       const lead = tangency ?? minVar;
       const contribution = lead.map((w, i) => (w * matVec(cov, lead)[i]) / risk(lead) ** 2);
-      const nudged = mu.map((_, k) => { const bumped = mu.map((x, i) => x + (i === k ? 0.01 : 0)); const w = Math.max(...bumped) > rf ? best((x) => (dot(x, bumped) - rf) / risk(x), (s) => { const raw = matVec(s.inverse, s.ids.map((i) => bumped[i] - rf)); return raw.reduce((a, b) => a + b, 0) > 0 ? normalize(raw) : null; }) : null; return w?.[k] ?? null; });
+      const nudged = mu.map((_, k) => { const bumped = mu.map((x, i) => x + (i === k ? 0.01 : 0)); const w = above(Math.max(...bumped), rf) ? best((x) => (dot(x, bumped) - rf) / risk(x), (s) => { const raw = matVec(s.inverse, s.ids.map((i) => bumped[i] - rf)); return raw.reduce((a, b) => a + b, 0) > 0 ? normalize(raw) : null; }) : null; return w?.[k] ?? null; });
       return {
         headline: m('sharpe', 'Best Sharpe ratio', tangency ? sharpe(tangency) : null, 'num2', 'Long-only, before costs'),
         metrics: [...(tangency ? [m('tr', 'Its expected return', dot(tangency, mu), 'pct'), m('tv', 'Its volatility', risk(tangency), 'pct')] : []), m('mr', 'Minimum-variance return', from, 'pct'), m('mv', 'Minimum-variance volatility', risk(minVar), 'pct'), m('es', 'Equal-weight Sharpe', sharpe(equal), 'num2', 'The benchmark optimizers often fail to beat'), m('div', 'Diversification ratio', dot(lead, cov.map((r, i) => Math.sqrt(r[i]))) / risk(lead), 'num2', 'Average volatility over portfolio volatility')],
@@ -314,8 +314,8 @@ export const portfolio = [
         metrics: [m('h', 'Minimum-variance hedge ratio', h, 'num'), m('exact', 'Before rounding', Math.abs(raw), 'num2'), m('eff', 'Variance removed', removed, 'pct'), m('best', 'Best possible (ρ²)', v.rho ** 2, 'pct'), m('vol', 'Volatility left', left, 'pct'), m('before', 'Volatility before', v.sS / 100, 'pct'), m('one', '95% one-day loss after hedging', (v.exposure * left * 1.645) / Math.sqrt(TRADING_DAYS), 'money0'), m('notional', 'Futures notional', Math.abs(contracts) * size, 'money0')],
         verdict: contracts === 0 ? { tone: near(raw, 0) ? 'neutral' : 'warn', title: 'Nothing to trade', text: near(raw, 0) ? 'The position already has the target beta.' : 'The hedge needs less than half a contract, so rounding leaves the risk as it was.' }
           : removed < -1e-9 ? { tone: 'bad', title: 'These futures add risk', text: `The variance rises by ${p(-removed)} instead of falling.` }
-          : removed >= 0.8 ? { tone: 'good', title: 'An effective hedge', text: 'It clears the 80% guide often used for hedge accounting.' }
-          : v.rho ** 2 < 0.8 ? { tone: 'warn', title: 'Basis risk is large', text: `Even a perfect hedge ratio leaves ${p(1 - v.rho ** 2)} of the variance.` }
+          : atLeast(removed, 0.8) ? { tone: 'good', title: 'An effective hedge', text: 'It clears the 80% guide often used for hedge accounting.' }
+          : above(0.8, v.rho ** 2) ? { tone: 'warn', title: 'Basis risk is large', text: `Even a perfect hedge ratio leaves ${p(1 - v.rho ** 2)} of the variance.` }
           : { tone: 'warn', title: 'A partial hedge', text: `It removes ${p(removed)} of the variance, and ${p(v.rho ** 2)} is possible. The target beta or rounding to whole contracts makes the difference.` },
         charts: [{ type: 'line', title: 'Risk against the hedge ratio', x: { label: 'Hedge ratio', format: 'num2' }, y: { label: 'Volatility left', format: 'pct', zero: true }, series: [{ name: 'Hedged volatility', points: linspace(Math.min(0, 2 * h), Math.max(0, 2 * h, 1), 61).map((x) => [x, Math.sqrt(Math.max(0, variance(x)))]) }], refs: [{ axis: 'x', value: done, label: 'Your hedge' }, { axis: 'x', value: 1, label: 'One for one' }] }],
       };

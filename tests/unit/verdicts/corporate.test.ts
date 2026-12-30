@@ -27,6 +27,19 @@ describe('capital-budgeting', () => {
     // The larger one is out of reach, so the plan does not follow it.
     expect(run('capital-budgeting', { projects, budget: 500 }).verdict).toMatchObject({ title: 'Fund Small', text: expect.not.stringContaining('Large') });
   });
+  it('a budget that equals the total cost funds every project', () => {
+    for (const [a, b] of [[1.1, 2.2], [0.1, 0.2], [0.7, 0.1], [2.2, 4.4]]) {
+      const r = run('capital-budgeting', { budget: Number((a + b).toFixed(1)), projects: [project('A', a, 0, 2 * a), project('B', b, 0, 2 * b)] });
+      expect(r.verdict!.title, `${a} + ${b}`).toBe('Fund A, B');
+      expect(r.headline.value).toBeCloseTo(a + b, 12);
+    }
+  });
+  it('equal inflows that add up to the cost pay it back in the last year', () => {
+    for (const part of [0.1, 0.7, 0.8, 1.1, 1.4]) {
+      const even = { ...project('Even', Number((3 * part).toFixed(1)), 0, part, part), y3: part };
+      expect(run('capital-budgeting', { projects: [even] }).tables![0].rows[0], String(part)).toContainEqual(expect.closeTo(3, 9));
+    }
+  });
   it('a project that earns exactly its discount rate breaks even', () => {
     // 10% on each cost, discounted at 10%.
     for (const cost of [100, 300, 700, 1100, 500_000]) {
@@ -64,6 +77,11 @@ describe('earnings-per-share', () => {
 });
 
 describe('modigliani-miller', () => {
+  it('debt is past the optimum only when more than 5% above it', () => {
+    // sqrt(24% / 24%) is 1: the best debt is the unlevered value, 76 / 7.6% = 1,000.
+    const at = (debt: number) => run('modigliani-miller', { ebit: 100, r0: 7.6, rd: 5, tax: 24, distress: 8, debt }).verdict!.title;
+    expect([at(1050), at(1051), at(950), at(949)]).toEqual(['Close to the optimum', 'Past the optimum', 'Close to the optimum', 'Room for more debt']);
+  });
   it('without taxes or distress cost, no mix of debt and equity is better', () => {
     for (const input of [{ theory: 'none' }, { theory: 'tax', tax: 0 }, { theory: 'tradeoff', tax: 0, distress: 0 }]) {
       const r = run('modigliani-miller', input);
@@ -110,6 +128,15 @@ describe('altman-z-score', () => {
   });
 });
 
+it('piotroski-f-score: a company that only grew has improved nothing', () => {
+  // Every line grew by a third, so each ratio is what it was. Four signals
+  // remain: a profit, a cash flow, cash above profit, and no new shares.
+  const items: [string, number, number][] = [['Revenue', 4.4, 3.3], ['Cost of goods sold', 2.8, 2.1], ['Net income', 0.4, 0.3], ['Operating cash flow', 0.8, 0.6], ['Total assets, year end', 16 / 3, 4], ['Total assets, year start', 4, 3], ['Current assets', 1.2, 0.9], ['Current liabilities', 0.8, 0.6], ['Long-term debt', 1.6, 1.2], ['Shares outstanding', 7, 7]];
+  const r = run('piotroski-f-score', { data: items.map(([label, current, prior]) => ({ label, current, prior })) });
+  expect(r.tables![0].rows.filter((row) => row[3] === 'Pass').map((row) => row[1])).toEqual(['Positive return on assets', 'Positive operating cash flow', 'Cash flow exceeds earnings', 'No new shares issued']);
+  expect(r.headline.value).toBe(4);
+});
+
 describe('dupont-analysis', () => {
   it('warns only when a burden ratio is undefined', () => {
     // 450 - 250 - 200 = 0: no profit, but both burdens have a positive base.
@@ -125,6 +152,13 @@ describe('dupont-analysis', () => {
 });
 
 describe('ratio-analysis', () => {
+  it('has no multiple of an EBITDA of zero', () => {
+    for (const [a, b] of [[0.1, 0.3], [1.1, 2.2], [0.1, 0.7], [2.2, 4.4]]) {
+      const income = [['Revenue', 10, Number((a + b).toFixed(1))], ['Cost of goods sold', 5, a], ['Operating expenses', 1, b], ['Depreciation', 0, 0], ['Interest', 0, 0], ['Tax', 0, 0]].map(([label, y2, y3]) => ({ label, y2, y3 }));
+      const row = run('ratio-analysis', { income }).tables!.find((x) => x.title === 'Solvency')!.rows.find((x) => x[0] === 'Debt / EBITDA')!;
+      expect(row.slice(2), `${a} + ${b}`).toEqual(['-', '-']);
+    }
+  });
   const balance = (rows: [number, number, number][]) => ['Cash', 'Receivables', 'Inventory', 'Property', 'Payables', 'Short-term debt', 'Long-term debt'].map((label, i) => ({ label, y1: rows[i][0], y2: rows[i][1], y3: rows[i][2] }));
   const income = (rows: [number, number][]) => ['Revenue', 'Cost of goods sold', 'Operating expenses', 'Depreciation', 'Interest', 'Tax'].map((label, i) => ({ label, y2: rows[i][0], y3: rows[i][1] }));
   const direction = (r: Result, label: string) => r.tables!.flatMap((t) => t.rows).find((row) => row[0] === label)![3];
@@ -194,6 +228,16 @@ describe('economic-value-added', () => {
 });
 
 describe('net-cash-flow', () => {
+  it('spending exactly what there is leaves zero, not a deficit', () => {
+    const still = { ni: 0, da: 0, sbc: 0, nwc: 0, capex: 0, acq: 0, sales: 0, issue: 0, repay: 0, equity: 0, buyback: 0, div: 0 };
+    for (const [buyback, div] of [[0.1, 0.2], [1.1, 2.2], [0.7, 2.2], [4.4, 7.7]]) {
+      const open = Number((buyback + div).toFixed(1));
+      const r = run('net-cash-flow', { ...still, open, buyback, div });
+      expect([r.metric('close').value, r.warnings], `${buyback} + ${div}`).toEqual([0, []]);
+      // The same amounts earned and tied up in working capital: no cash was used.
+      expect(run('net-cash-flow', { ...still, ni: buyback, da: div, nwc: open }).metric('cfo').value).toBe(0);
+    }
+  });
   const flows = (cfo: number, cfi: number, cff: number) => run('net-cash-flow', { ni: cfo, da: 0, sbc: 0, nwc: 0, capex: Math.max(0, -cfi), acq: 0, sales: Math.max(0, cfi), issue: Math.max(0, cff), repay: 0, equity: 0, buyback: 0, div: Math.max(0, -cff) });
   it.each([
     [625, -275, -195, 'Mature and self-funding'],

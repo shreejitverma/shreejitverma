@@ -16,6 +16,12 @@ export const DATA_INPUTS = {
 // compares two results checks this first, so an exact tie, often the textbook
 // case, never reads as a win or a loss.
 export const near = (a: number, b: number, tolerance = 1e-9) => Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(a), Math.abs(b));
+// The same rule for an order and a difference: 1.1 + 2.2 is not above 3.3, and
+// leaves nothing when taken from it. Compare the two amounts themselves, not
+// their difference with zero, so the tolerance follows their size.
+export const above = (a: number, b: number) => a > b && !near(a, b);
+export const atLeast = (a: number, b: number) => a > b || near(a, b);
+export const minus = (a: number, b: number) => (near(a, b) ? 0 : a - b);
 
 export const TAILS = { two: 'Two-sided', right: 'Right tail', left: 'Left tail' } as const;
 export type Tail = keyof typeof TAILS;

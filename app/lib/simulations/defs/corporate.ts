@@ -2,7 +2,7 @@ import { choice, int, money, num, pct, rows, shares } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
 import { converges, irrAll, npv } from '../math/finance';
 import { InputError, define, type Metric, type Tone } from '../types';
-import { near } from './shared';
+import { above, atLeast, minus, near } from './shared';
 
 const YEARS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const cashColumns = Object.fromEntries(YEARS.map((y) => [`y${y}`, { label: `Year ${y}`, type: 'number' as const }])) as Record<`y${(typeof YEARS)[number]}`, { label: string; type: 'number' }>;
@@ -11,7 +11,7 @@ const project = (label: string, cost: number, rate: number, flows: number[], opt
 
 // Undefined unless the denominator is positive: a ratio to a loss flips sign and
 // would read as better when it is worse.
-const safe = (a: number, b: number) => (b > 0 ? a / b : null);
+const safe = (a: number, b: number) => (b > 1e-9 * Math.max(1, Math.abs(a)) ? a / b : null);
 
 export const corporate = [
   define({
@@ -38,7 +38,7 @@ export const corporate = [
         const pvOut = used.reduce((t, f, i) => t + Math.max(-f, 0) / (1 + r) ** i, 0);
         let total = 0;
         let payback: number | null = null;
-        used.forEach((f, i) => { const before = total; total += f; if (payback === null && i > 0 && before < 0 && total >= 0) payback = i - 1 + -before / f; });
+        used.forEach((f, i) => { const before = total; total = near(q.cost + total + f, q.cost) ? 0 : total + f; if (payback === null && i > 0 && before < 0 && total >= 0) payback = i - 1 + -before / f; });
         return { label: q.label, cost: q.cost, used, r, npv: value, adjusted, irr: roots.length === 1 ? roots[0] : null, several: roots.length > 1, mirr: last > 0 && fvIn > 0 ? (fvIn / pvOut) ** (1 / last) - 1 : null, payback: payback as number | null, pi: 1 + adjusted / q.cost };
       });
       // At most 10 projects, so every subset can be checked exactly.
@@ -49,7 +49,7 @@ export const corporate = [
         if (v.mode === 'exclusive' && chosen.length > 1) continue;
         const cost = chosen.reduce((t, i) => t + analyzed[i].cost, 0);
         const value = chosen.reduce((t, i) => t + analyzed[i].adjusted, 0);
-        if (cost <= v.budget && value > bestValue) [best, bestValue] = [chosen, value];
+        if (atLeast(v.budget, cost) && above(value, bestValue)) [best, bestValue] = [chosen, value];
       }
       const spent = best.reduce((t, i) => t + analyzed[i].cost, 0);
       const byIrr = [...analyzed].filter((a) => a.irr !== null).sort((a, b) => b.irr! - a.irr!)[0];
@@ -145,7 +145,7 @@ export const corporate = [
         const re = equity > 0 ? (v.ebit - rd * debt) * (1 - t) / equity : null;
         return { value, equity, re, wacc: (v.ebit * (1 - t)) / value };
       };
-      if (v.debt >= at(v.debt).value) throw new InputError('Debt is larger than the value of the firm. Lower the debt.', 'debt');
+      if (atLeast(v.debt, at(v.debt).value)) throw new InputError('Debt is larger than the value of the firm. Lower the debt.', 'debt');
       const now = at(v.debt);
       const grid = linspace(0, 0.9, 181).map((x) => x * vu).filter((d) => at(d).equity > vu * 0.02);
       // Value peaks where its slope, T - 3h(D / V_U)², is zero. There is no peak
@@ -158,7 +158,7 @@ export const corporate = [
         verdict: t === 0 && hit === 0 ? { tone: 'neutral', title: 'Capital structure does not matter', text: 'Whatever the debt costs, the cost of equity adjusts to offset it exactly, so WACC never moves.' }
           : v.theory === 'tax' ? { tone: 'neutral', title: 'More debt is always better in this theory', text: 'Every unit of debt adds the tax rate in value. Real companies stop well short, which is what the trade-off view explains.' }
           : best === null ? { tone: 'neutral', title: 'More debt is always better at these inputs', text: 'At every level of debt the firm could carry, the next unit of tax shield is worth more than the next unit of distress cost.' }
-          : { tone: v.debt > best * 1.05 ? 'warn' : 'good', title: v.debt > best * 1.05 ? 'Past the optimum' : v.debt < best * 0.95 ? 'Room for more debt' : 'Close to the optimum', text: best === 0 ? 'With no tax to save, debt only adds distress cost, so value is highest with no debt.' : `Value peaks at about ${n(best, 0)} of debt, where the next unit of tax shield equals the next unit of distress cost.` },
+          : { tone: above(v.debt, best * 1.05) ? 'warn' : 'good', title: above(v.debt, best * 1.05) ? 'Past the optimum' : above(best * 0.95, v.debt) ? 'Room for more debt' : 'Close to the optimum', text: best === 0 ? 'With no tax to save, debt only adds distress cost, so value is highest with no debt.' : `Value peaks at about ${n(best, 0)} of debt, where the next unit of tax shield equals the next unit of distress cost.` },
         charts: [{ type: 'line', title: 'Firm value against debt', x: { label: 'Debt', format: 'money0' }, y: { label: 'Firm value', format: 'money0' }, series: [{ name: 'Levered value', points: grid.map((d) => [d, at(d).value]) }], refs: [{ axis: 'x', value: v.debt, label: 'Current debt' }, { axis: 'y', value: vu, label: 'Unlevered' }] }, { type: 'line', title: 'Cost of capital against leverage', x: { label: 'Debt / firm value', format: 'pct' }, y: { label: 'Rate', format: 'pct', zero: true }, series: [{ name: 'Cost of equity', points: grid.filter((d) => d / at(d).value < 0.7).map((d) => [d / at(d).value, at(d).re]) }, { name: 'WACC', points: grid.filter((d) => d / at(d).value < 0.7).map((d) => [d / at(d).value, at(d).wacc]) }, { name: 'Cost of debt', points: grid.filter((d) => d / at(d).value < 0.7).map((d) => [d / at(d).value, rd]) }] }],
       };
     },
@@ -180,7 +180,7 @@ export const corporate = [
       const z = parts.reduce((a, b) => a + b, 0);
       const names = ['Working capital / assets', 'Retained earnings / assets', 'EBIT / assets', `${v.model === 'public' ? 'Market' : 'Book'} equity / liabilities`, 'Sales / assets'];
       const used = v.model === 'service' ? 4 : 5;
-      const [tone, title]: [Tone, string] = z > spec.safe && !near(z, spec.safe) ? ['good', 'Safe zone'] : z > spec.bad || near(z, spec.bad) ? ['warn', 'Gray zone'] : ['bad', 'Distress zone'];
+      const [tone, title]: [Tone, string] = above(z, spec.safe) ? ['good', 'Safe zone'] : atLeast(z, spec.bad) ? ['warn', 'Gray zone'] : ['bad', 'Distress zone'];
       return {
         headline: m('z', 'Z-score', z, 'num2', undefined, tone),
         metrics: x.slice(0, used).map((value, i) => m(`x${i + 1}`, `X${i + 1}: ${names[i]}`, value, 'num')),
@@ -208,9 +208,9 @@ export const corporate = [
       const gm = [1 - cogs.current / rev.current, 1 - cogs.prior / rev.prior];
       const turn = [rev.current / ta0.current, rev.prior / ta0.prior];
       const tests: [string, string, boolean, string][] = [
-        ['Profitability', 'Positive return on assets', roa[0] > 0, p(roa[0])], ['Profitability', 'Positive operating cash flow', cash > 0, p(cash)], ['Profitability', 'Return on assets improved', roa[0] > roa[1], `${p(roa[1])} to ${p(roa[0])}`], ['Profitability', 'Cash flow exceeds earnings', cash > roa[0], `${p(cash)} against ${p(roa[0])}`],
-        ['Balance sheet', 'Long-term leverage fell', lev[0] < lev[1], `${p(lev[1])} to ${p(lev[0])}`], ['Balance sheet', 'Current ratio improved', cr[0] > cr[1], `${n(cr[1], 2)} to ${n(cr[0], 2)}`], ['Balance sheet', 'No new shares issued', sh.current <= sh.prior, `${n(sh.prior)} to ${n(sh.current)}`],
-        ['Efficiency', 'Gross margin improved', gm[0] > gm[1], `${p(gm[1])} to ${p(gm[0])}`], ['Efficiency', 'Asset turnover improved', turn[0] > turn[1], `${n(turn[1], 2)} to ${n(turn[0], 2)}`],
+        ['Profitability', 'Positive return on assets', roa[0] > 0, p(roa[0])], ['Profitability', 'Positive operating cash flow', cash > 0, p(cash)], ['Profitability', 'Return on assets improved', above(roa[0], roa[1]), `${p(roa[1])} to ${p(roa[0])}`], ['Profitability', 'Cash flow exceeds earnings', above(cash, roa[0]), `${p(cash)} against ${p(roa[0])}`],
+        ['Balance sheet', 'Long-term leverage fell', above(lev[1], lev[0]), `${p(lev[1])} to ${p(lev[0])}`], ['Balance sheet', 'Current ratio improved', above(cr[0], cr[1]), `${n(cr[1], 2)} to ${n(cr[0], 2)}`], ['Balance sheet', 'No new shares issued', sh.current <= sh.prior, `${n(sh.prior)} to ${n(sh.current)}`],
+        ['Efficiency', 'Gross margin improved', above(gm[0], gm[1]), `${p(gm[1])} to ${p(gm[0])}`], ['Efficiency', 'Asset turnover improved', above(turn[0], turn[1]), `${n(turn[1], 2)} to ${n(turn[0], 2)}`],
       ];
       const score = tests.filter((t) => t[2]).length;
       const group = (name: string) => tests.filter((t) => t[0] === name && t[2]).length;
@@ -237,13 +237,14 @@ export const corporate = [
       const ni = ebt - v.tax;
       const [assets, equity] = [(v.ta1 + v.ta2) / 2, (v.eq1 + v.eq2) / 2];
       const f = { tax: safe(ni, ebt), interest: safe(ebt, v.ebit), margin: v.ebit / v.revenue, turnover: v.revenue / assets, leverage: assets / equity };
+      const split = f.tax !== null && f.interest !== null;
       const roe = ni / equity;
       return {
         headline: m('roe', 'Return on equity', roe, 'pct'),
         metrics: [m('npm', 'Net profit margin', ni / v.revenue, 'pct'), m('turn', 'Asset turnover', f.turnover, 'x'), m('lev', 'Leverage', f.leverage, 'x'), m('taxb', 'Tax burden', f.tax, 'num', 'Net income / pre-tax income'), m('intb', 'Interest burden', f.interest, 'num', 'Pre-tax income / EBIT'), m('ebitm', 'EBIT margin', f.margin, 'pct'), m('roa', 'Return on assets', ni / assets, 'pct')],
-        ...(ebt > 0 ? { charts: [{ type: 'bridge' as const, title: 'How each driver builds ROE', format: 'pct' as const, steps: [{ label: 'EBIT margin', value: f.margin, total: true }, { label: 'Turnover', value: f.margin * (f.turnover - 1) }, { label: 'Leverage', value: f.margin * f.turnover * (f.leverage - 1) }, { label: 'Interest', value: f.margin * f.turnover * f.leverage * (f.interest! - 1) }, { label: 'Tax', value: f.margin * f.turnover * f.leverage * f.interest! * (f.tax! - 1) }, { label: 'ROE', value: roe, total: true }], note: 'Each step multiplies the running total by the next driver.' }] } : {}),
+        ...(split ? { charts: [{ type: 'bridge' as const, title: 'How each driver builds ROE', format: 'pct' as const, steps: [{ label: 'EBIT margin', value: f.margin, total: true }, { label: 'Turnover', value: f.margin * (f.turnover - 1) }, { label: 'Leverage', value: f.margin * f.turnover * (f.leverage - 1) }, { label: 'Interest', value: f.margin * f.turnover * f.leverage * (f.interest! - 1) }, { label: 'Tax', value: f.margin * f.turnover * f.leverage * f.interest! * (f.tax! - 1) }, { label: 'ROE', value: roe, total: true }], note: 'Each step multiplies the running total by the next driver.' }] } : {}),
         steps: [{ label: 'Three-step', formula: 'Margin × Turnover × Leverage', calc: `${p(ni / v.revenue)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }, { label: 'Five-step', formula: 'Tax × Interest × EBIT margin × Turnover × Leverage', calc: f.tax === null || f.interest === null ? 'Undefined: pre-tax income or EBIT is not above zero' : `${n(f.tax)} × ${n(f.interest)} × ${p(f.margin)} × ${n(f.turnover)} × ${n(f.leverage)} = ${p(roe)}` }],
-        warnings: ebt > 0 ? [] : ['Pre-tax income is not above zero, so splitting the margin into tax and interest burdens has no meaning. Read the margins instead.'],
+        warnings: split ? [] : ['Pre-tax income is not above zero, so splitting the margin into tax and interest burdens has no meaning. Read the margins instead.'],
       };
     },
     formulas: [{ name: 'Five-step', expr: 'ROE = (NI/EBT)(EBT/EBIT)(EBIT/Revenue)(Revenue/Assets)(Assets/Equity)' }],
@@ -262,7 +263,7 @@ export const corporate = [
       const year = (k: 'y1' | 'y2' | 'y3') => {
         const [cash, rec, inv, ppe, pay, std, ltd] = v.balance.map((r) => r[k]);
         const assets = cash + rec + inv + ppe;
-        return { cash, rec, inv, pay, debt: std + ltd, ca: cash + rec + inv, cl: pay + std, assets, equity: assets - pay - std - ltd };
+        return { cash, rec, inv, pay, debt: std + ltd, ca: cash + rec + inv, cl: pay + std, assets, equity: minus(assets, pay + std + ltd) };
       };
       const [b1, b2, b3] = [year('y1'), year('y2'), year('y3')];
       if ([b1, b2, b3].some((b) => b.equity <= 0)) throw new InputError('Liabilities exceed assets in one of the years, so equity-based ratios are undefined.', 'balance');
@@ -273,9 +274,9 @@ export const corporate = [
         const ebit = rev - cogs - opex;
         const ebitda = ebit + dep;
         const ni = ebit - int - tax;
-        const purchases = cogs + b.inv - a.inv;
-        const [dso, dio, dpo] = [(avg('rec') / rev) * 365, (avg('inv') / cogs) * 365, purchases > 0 ? (avg('pay') / purchases) * 365 : null];
-        const nopat = ebit * (1 - (ebit - int > 0 ? tax / (ebit - int) : 0));
+        const paid = safe(avg('pay'), cogs + b.inv - a.inv);
+        const [dso, dio, dpo] = [(avg('rec') / rev) * 365, (avg('inv') / cogs) * 365, paid === null ? null : paid * 365];
+        const nopat = ebit * (1 - (safe(tax, ebit - int) ?? 0));
         return {
           'Profitability|Gross margin|pct|1': (rev - cogs) / rev, 'Profitability|EBITDA margin|pct|1': ebitda / rev, 'Profitability|Operating margin|pct|1': ebit / rev, 'Profitability|Net margin|pct|1': ni / rev, 'Profitability|Return on assets|pct|1': ni / avg('assets'), 'Profitability|Return on equity|pct|1': ni / avg('equity'), 'Profitability|Return on invested capital|pct|1': safe(nopat, avg('debt') + avg('equity') - avg('cash')),
           'Liquidity|Current ratio|x|1': safe(b.ca, b.cl), 'Liquidity|Quick ratio|x|1': safe(b.cash + b.rec, b.cl), 'Liquidity|Cash ratio|x|1': safe(b.cash, b.cl), 'Liquidity|Working capital / revenue|pct|0': (b.ca - b.cl) / rev, 'Liquidity|Defensive interval (days)|num2|1': safe(b.cash + b.rec, (cogs + opex - dep) / 365),
@@ -327,7 +328,7 @@ export const corporate = [
       const upside = v.price > 0 ? base.total / v.price - 1 : null;
       return {
         headline: m('value', 'Intrinsic value per share', base.total, 'money'),
-        metrics: [m('upside', 'Against market price', upside, 'pct', undefined, upside === null ? undefined : near(base.total, v.price) ? 'neutral' : upside > 0 ? 'good' : 'bad'), m('pvd', 'Value of staged dividends', base.pv, 'money'), m('pvt', 'Value of the terminal stage', base.pvTv, 'money'), m('share', 'Terminal share of value', base.total ? base.pvTv / base.total : null, 'pct', undefined, base.pvTv / base.total > 0.75 ? 'warn' : undefined), m('yield', 'Forward dividend yield at this value', base.total ? (base.list[0][2] as number) / base.total : null, 'pct')],
+        metrics: [m('upside', 'Against market price', upside, 'pct', undefined, upside === null ? undefined : near(base.total, v.price) ? 'neutral' : upside > 0 ? 'good' : 'bad'), m('pvd', 'Value of staged dividends', base.pv, 'money'), m('pvt', 'Value of the terminal stage', base.pvTv, 'money'), m('share', 'Terminal share of value', base.total ? base.pvTv / base.total : null, 'pct', undefined, above(base.pvTv / base.total, 0.75) ? 'warn' : undefined), m('yield', 'Forward dividend yield at this value', base.total ? (base.list[0][2] as number) / base.total : null, 'pct')],
         charts: [{ type: 'bar', title: 'Dividends and their present value', x: { label: 'Year' }, y: { label: 'Per share', format: 'money' }, categories: base.list.map((r) => String(r[0])), series: [{ name: 'Dividend', values: base.list.map((r) => r[2]) }, { name: 'Present value', values: base.list.map((r) => r[3]) }] }],
         tables: [{ title: 'Value by cost of equity and perpetual growth', columns: [{ label: 'Cost of equity', format: 'pct' }, ...gs.map((g) => ({ label: p(g), format: 'money' as const }))], rows: kes.map((k) => [k, ...gs.map((g) => (converges(k, g) ? value(k, g).total : null))]), highlight: [2], heat: true }, { title: 'Dividend schedule', columns: [{ label: 'Year', format: 'int' }, { label: 'Growth', format: 'pct' }, { label: 'Dividend', format: 'money' }, { label: 'Present value', format: 'money' }], rows: base.list }],
       };
@@ -374,7 +375,7 @@ export const corporate = [
       return {
         headline: m('pvgo', 'Value of growth opportunities', growth, 'money'),
         metrics: [m('share', 'Growth share of the price', growth / v.price, 'pct'), m('base', 'No-growth value', base, 'money'), m('pe', 'Forward P/E', v.price / v.eps, 'x'), m('pe0', 'No-growth P/E', 1 / (v.ke / 100), 'x'), m('g', 'Sustainable growth', g, 'pct', 'Retention × return on new investment'), m('model', 'Gordon value at that growth', model, 'money', model === null ? 'Undefined: growth is at or above the cost of equity' : undefined)],
-        verdict: growth < 0 ? { tone: 'bad', title: 'Priced for value destruction', text: 'The price is below the no-growth value: the market expects earnings to shrink or reinvestment to waste money.' } : growth === 0 ? { tone: 'neutral', title: 'Nothing is paid for growth', text: 'The price equals the no-growth value.' } : { tone: growth / v.price > 0.6 ? 'warn' : 'neutral', title: `${p(growth / v.price, 0)} of the price depends on growth`, text: v.payout === 100 ? 'All earnings are paid out, so nothing is reinvested and these inputs give no growth.' : near(v.roe, v.ke) ? 'New investment earns exactly the cost of equity, so growth adds no value at these inputs.' : v.roe > v.ke ? 'New investment earns more than the cost of equity, so growth adds value.' : 'New investment earns less than the cost of equity, so growth destroys value at these inputs.' },
+        verdict: growth < 0 ? { tone: 'bad', title: 'Priced for value destruction', text: 'The price is below the no-growth value: the market expects earnings to shrink or reinvestment to waste money.' } : growth === 0 ? { tone: 'neutral', title: 'Nothing is paid for growth', text: 'The price equals the no-growth value.' } : { tone: above(growth / v.price, 0.6) ? 'warn' : 'neutral', title: `${p(growth / v.price, 0)} of the price depends on growth`, text: v.payout === 100 ? 'All earnings are paid out, so nothing is reinvested and these inputs give no growth.' : near(v.roe, v.ke) ? 'New investment earns exactly the cost of equity, so growth adds no value at these inputs.' : v.roe > v.ke ? 'New investment earns more than the cost of equity, so growth adds value.' : 'New investment earns less than the cost of equity, so growth destroys value at these inputs.' },
         charts: [{ type: 'split', title: 'What the price pays for', format: 'money', parts: [{ label: 'No-growth value', value: Math.max(0, Math.min(base, v.price)) }, { label: 'Growth opportunities', value: Math.max(0, growth) }] }],
       };
     },
@@ -417,11 +418,12 @@ export const corporate = [
     inputs: { ni: money('Net income', 480, { min: -1e12, group: 'Operating' }), da: money('Depreciation and amortization', 160, { group: 'Operating' }), sbc: money('Stock-based compensation and other non-cash', 45, { min: -1e12, group: 'Operating' }), nwc: money('Increase in net working capital', 60, { min: -1e12, group: 'Operating', help: 'Positive uses cash.' }), capex: money('Capital expenditure', 210, { group: 'Investing' }), acq: money('Acquisitions and investments bought', 90, { group: 'Investing' }), sales: money('Asset sales', 25, { group: 'Investing' }), issue: money('Debt issued', 150, { group: 'Financing' }), repay: money('Debt repaid', 120, { group: 'Financing' }), equity: money('Shares issued', 10, { group: 'Financing' }), buyback: money('Buybacks', 140, { group: 'Financing' }), div: money('Dividends', 95, { group: 'Financing' }), open: money('Opening cash', 300), revenue: money('Revenue', 3200, { min: 0.01 }), interest: money('After-tax interest', 30, { help: 'Added back to get free cash flow to the firm.' }) },
     presets: [{ name: 'Startup burning cash', values: { ni: -80, da: 6, sbc: 22, nwc: 5, capex: 12, acq: 0, sales: 0, issue: 0, repay: 0, equity: 150, buyback: 0, div: 0, open: 40, revenue: 60, interest: 0 } }],
     compute: (v) => {
-      const cfo = v.ni + v.da + v.sbc - v.nwc;
-      const cfi = v.sales - v.capex - v.acq;
-      const cff = v.issue - v.repay + v.equity - v.buyback - v.div;
-      const burn = near(cfo, -cfi) ? 0 : cfo + cfi;
-      const net = near(burn, -cff) ? 0 : burn + cff;
+      const cfo = minus(v.ni + v.da + v.sbc, v.nwc);
+      const cfi = minus(v.sales, v.capex + v.acq);
+      const cff = minus(v.issue + v.equity, v.repay + v.buyback + v.div);
+      const burn = minus(cfo, -cfi);
+      const net = minus(burn, -cff);
+      const closing = minus(v.open, -net);
       const fcfe = cfo - v.capex + v.issue - v.repay;
       const fcff = cfo + v.interest - v.capex;
       const [title, text] = cfo < 0
@@ -436,10 +438,10 @@ export const corporate = [
         : ['Mature and self-funding', cff < 0 ? 'Operations pay for investment and return cash to investors.' : 'Operations pay for investment without outside money.'];
       return {
         headline: m('net', 'Change in cash', net, 'money', undefined, net > 0 ? 'good' : net < 0 ? 'warn' : 'neutral'),
-        metrics: [m('cfo', 'Operating cash flow', cfo, 'money'), m('cfi', 'Investing cash flow', cfi, 'money'), m('cff', 'Financing cash flow', cff, 'money'), m('close', 'Closing cash', v.open + net, 'money', undefined, v.open + net < 0 ? 'bad' : undefined), m('fcff', 'Free cash flow to the firm', fcff, 'money'), m('fcfe', 'Free cash flow to equity', fcfe, 'money'), m('conv', 'Cash conversion', v.ni > 0 ? cfo / v.ni : null, 'pct', 'Operating cash flow over net income'), m('margin', 'Free cash flow margin', fcff / v.revenue, 'pct'), ...(burn < 0 && v.open + net > 0 ? [m('run', 'Runway at this burn', ((v.open + net) / -burn) * 12, 'months')] : [])],
+        metrics: [m('cfo', 'Operating cash flow', cfo, 'money'), m('cfi', 'Investing cash flow', cfi, 'money'), m('cff', 'Financing cash flow', cff, 'money'), m('close', 'Closing cash', closing, 'money', undefined, closing < 0 ? 'bad' : undefined), m('fcff', 'Free cash flow to the firm', fcff, 'money'), m('fcfe', 'Free cash flow to equity', fcfe, 'money'), m('conv', 'Cash conversion', v.ni > 0 ? cfo / v.ni : null, 'pct', 'Operating cash flow over net income'), m('margin', 'Free cash flow margin', fcff / v.revenue, 'pct'), ...(burn < 0 && closing > 0 ? [m('run', 'Runway at this burn', (closing / -burn) * 12, 'months')] : [])],
         verdict: { tone: 'neutral', title, text },
-        charts: [{ type: 'bridge', title: 'From opening to closing cash', format: 'money0', steps: [{ label: 'Opening', value: v.open, total: true }, { label: 'Operating', value: cfo }, { label: 'Investing', value: cfi }, { label: 'Financing', value: cff }, { label: 'Closing', value: v.open + net, total: true }] }],
-        warnings: v.open + net < 0 ? ['Closing cash is negative: this plan needs more financing.'] : [],
+        charts: [{ type: 'bridge', title: 'From opening to closing cash', format: 'money0', steps: [{ label: 'Opening', value: v.open, total: true }, { label: 'Operating', value: cfo }, { label: 'Investing', value: cfi }, { label: 'Financing', value: cff }, { label: 'Closing', value: closing, total: true }] }],
+        warnings: closing < 0 ? ['Closing cash is negative: this plan needs more financing.'] : [],
       };
     },
     formulas: [{ name: 'Operating', expr: 'Net income + D&A + Non-cash items - ΔNWC' }, { name: 'FCFF', expr: 'CFO + Interest(1 - t) - Capex' }],
@@ -563,9 +565,9 @@ export const corporate = [
       const delta = 2 * fa.share * fb.share;
       const post = pre + delta;
       const combined = fa.share + fb.share;
-      const high = (h: number) => h > 1800 && !near(h, 1800);
-      const presumed = delta > 100 && (high(post) || combined > 30);
-      const band = (h: number) => (high(h) ? 'Highly concentrated' : h > 1000 || near(h, 1000) ? 'Moderately concentrated' : 'Unconcentrated');
+      const high = (h: number) => above(h, 1800);
+      const presumed = above(delta, 100) && (high(post) || above(combined, 30));
+      const band = (h: number) => (high(h) ? 'Highly concentrated' : atLeast(h, 1000) ? 'Moderately concentrated' : 'Unconcentrated');
       const cr4 = [...firms].sort((x, y) => y.share - x.share).slice(0, 4).reduce((t, f) => t + f.share, 0);
       return {
         headline: m('post', 'HHI after the merger', post, 'int'),

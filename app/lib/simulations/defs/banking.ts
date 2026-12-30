@@ -3,7 +3,7 @@ import { linspace, metric as m, n, p, range } from '../format';
 import { converges, findRoots } from '../math/finance';
 import { quantileSorted } from '../math/stats';
 import { InputError, define, type Table } from '../types';
-import { near } from './shared';
+import { above, atLeast, minus, near } from './shared';
 
 const around = (center: number, step: number) => [-2, -1, 0, 1, 2].map((i) => center + i * step);
 
@@ -72,7 +72,8 @@ export const banking = [
       // Restated from mid-year to the year-end sale an exit multiple assumes.
       const impliedMultiple = last.ebitda > 0 ? (base.tv * (v.mid ? Math.sqrt(1 + wacc) : 1)) / last.ebitda : null;
       const flow = last.fcf * (v.mid ? Math.sqrt(1 + wacc) : 1);
-      const impliedGrowth = flow > 0 && base.tv >= 0 ? (base.tv * wacc - flow) / (base.tv + flow) : null;
+      const produces = above(last.ebit + last.da, last.taxes + last.capex + last.dn);
+      const impliedGrowth = produces && base.tv >= 0 ? (base.tv * wacc - flow) / (base.tv + flow) : null;
       // The smallest growth shift, applied every year, that justifies today's
       // price. With negative margins more growth can mean less value.
       const fair = near(base.share, v.price);
@@ -83,13 +84,13 @@ export const banking = [
       const tvs = around(terminal, v.tv === 'growth' ? 0.005 : 1);
       return {
         headline: m('share', 'Value per share', base.share, 'money', undefined, fair ? 'neutral' : dear ? 'bad' : 'good'),
-        metrics: [m('up', 'Upside to current price', base.share / v.price - 1, 'pct'), m('ev', 'Enterprise value', base.ev, 'money0'), m('eq', 'Equity value', base.ev - v.debt, 'money0'), m('tvs', 'Terminal value share of EV', base.ev > 0 ? base.pvTv / base.ev : null, 'pct', undefined, base.ev > 0 && base.pvTv > 0.8 * base.ev ? 'warn' : undefined), v.tv === 'growth' ? m('im', 'Implied exit EV / EBITDA', impliedMultiple, 'x') : m('ig', 'Implied perpetual growth', impliedGrowth, 'pct', impliedGrowth === null ? 'Needs a positive final-year cash flow and terminal value' : undefined, impliedGrowth !== null && impliedGrowth > 0.04 ? 'warn' : undefined), m('ltm', 'EV / next year’s EBITDA', rowsNow[0].ebitda > 0 ? base.ev / rowsNow[0].ebitda : null, 'x'), m('rev', 'Growth change the market price implies', shift, 'pct', 'Added to every forecast year')],
+        metrics: [m('up', 'Upside to current price', base.share / v.price - 1, 'pct'), m('ev', 'Enterprise value', base.ev, 'money0'), m('eq', 'Equity value', base.ev - v.debt, 'money0'), m('tvs', 'Terminal value share of EV', base.ev > 0 ? base.pvTv / base.ev : null, 'pct', undefined, base.ev > 0 && above(base.pvTv, 0.8 * base.ev) ? 'warn' : undefined), v.tv === 'growth' ? m('im', 'Implied exit EV / EBITDA', impliedMultiple, 'x') : m('ig', 'Implied perpetual growth', impliedGrowth, 'pct', impliedGrowth === null ? 'Needs a positive final-year cash flow and terminal value' : undefined, impliedGrowth !== null && above(impliedGrowth, 0.04) ? 'warn' : undefined), m('ltm', 'EV / next year’s EBITDA', rowsNow[0].ebitda > 0 ? base.ev / rowsNow[0].ebitda : null, 'x'), m('rev', 'Growth change the market price implies', shift, 'pct', 'Added to every forecast year')],
         verdict: fair ? { tone: 'neutral', title: 'The market price matches this forecast', text: `At ${p(wacc)} WACC, today’s price needs exactly the growth you entered.` }
           : shift === null ? { tone: 'neutral', title: 'No plausible growth rate explains the price', text: 'Check the margins, net debt, and share count first.' }
           : { tone: 'neutral', title: `The market expects ${dear ? 'more' : 'less'} than this forecast`, text: `At ${p(wacc)} WACC, today’s price needs growth ${points < 0.1 ? 'less than 0.1' : n(points, 1)} points a year ${shift > 0 ? 'above' : 'below'} your forecast.${shift > 0 === dear ? '' : ' With these inputs, faster growth lowers the value.'}` },
         charts: [{ type: 'bridge', title: 'From cash flows to equity value', format: 'money0', steps: [{ label: 'PV of forecast', value: base.pv }, { label: 'PV of terminal', value: base.pvTv }, { label: 'Enterprise value', value: base.ev, total: true }, { label: 'Net debt', value: -v.debt }, { label: 'Equity value', value: base.ev - v.debt, total: true }] }, { type: 'bar', title: 'EBITDA and free cash flow', x: { label: 'Year' }, y: { label: 'Amount', format: 'money0' }, categories: rowsNow.map((r) => String(r.t)), series: [{ name: 'EBITDA', values: rowsNow.map((r) => r.ebitda) }, { name: 'Unlevered free cash flow', values: rowsNow.map((r) => r.fcf) }] }],
         tables: [{ title: v.tv === 'growth' ? 'Value per share by WACC and perpetual growth' : 'Value per share by WACC and exit multiple', columns: [{ label: 'WACC', format: 'pct' }, ...tvs.map((x) => ({ label: v.tv === 'growth' ? p(x) : `${n(x, 1)}x`, format: 'money' as const }))], rows: around(wacc, 0.005).map((w) => [w, ...tvs.map((x) => (v.tv === 'growth' && !converges(w, x) ? null : value(rowsNow, w, x).share))]), highlight: [2], heat: true }, { title: 'Forecast', columns: [{ label: 'Year', format: 'int' }, { label: 'Growth', format: 'pct' }, { label: 'Revenue', format: 'money0' }, { label: 'EBITDA', format: 'money0' }, { label: 'EBIT after SBC', format: 'money0' }, { label: 'Taxes', format: 'money0' }, { label: 'D&A', format: 'money0' }, { label: 'Capex', format: 'money0' }, { label: 'Added NWC', format: 'money0' }, { label: 'Free cash flow', format: 'money0' }], rows: rowsNow.map((r) => [r.t, r.g, r.rev, r.ebitda, r.ebit, r.taxes, r.da, r.capex, r.dn, r.fcf]) }],
-        warnings: [...(v.tv === 'growth' && v.capex < v.da && v.g >= 0 ? [`Capex is below D&A in perpetuity, so the asset base shrinks to nothing while revenue ${v.g > 0 ? 'grows' : 'holds steady'}. Raise capex in the terminal year.`] : []), ...(last.fcf <= 0 ? ['Final-year free cash flow is not positive, so the terminal value is unreliable. Extend the forecast.'] : [])],
+        warnings: [...(v.tv === 'growth' && v.capex < v.da && v.g >= 0 ? [`Capex is below D&A in perpetuity, so the asset base shrinks to nothing while revenue ${v.g > 0 ? 'grows' : 'holds steady'}. Raise capex in the terminal year.`] : []), ...(!produces ? ['Final-year free cash flow is not positive, so the terminal value is unreliable. Extend the forecast.'] : [])],
       };
     },
     formulas: [{ name: 'Free cash flow', expr: 'EBIT(1 - t) + D&A - Capex - ΔNWC' }, { name: 'Terminal value', expr: 'FCF(1 + g)/(WACC - g)  or  EBITDA × multiple' }, { name: 'Enterprise value', expr: 'Σ FCFₜ/(1 + WACC)^(t-½) + TV' }],
@@ -115,14 +116,14 @@ export const banking = [
         const [loan0, notes] = [v.ebitda * v.tl, v.ebitda * v.notes];
         const equity = uses - loan0 - notes;
         const sponsor = equity - v.roll;
-        if (sponsor <= 0) return null;
+        if (!above(uses, loan0 + notes + v.roll)) return null;
         let [rev, loan, cash, carry, m0] = [v.revenue, loan0, v.minCash, 0, v.ebitda / v.revenue];
         const list: Row[] = [];
         for (let t = 1; t <= hold; t++) {
           const before = rev;
           rev *= 1 + v.g / 100;
           m0 += v.margin / 100;
-          const ebitda = rev * m0;
+          const ebitda = near(m0, 0) ? 0 : rev * m0;
           const interest = (loan * v.tlRate + notes * v.noteRate) / 100;
           // Disallowed interest carries forward and can be used later.
           const allowed = v.cap ? Math.min(interest + carry, Math.max(0, 0.3 * ebitda)) : interest;
@@ -132,7 +133,7 @@ export const banking = [
           const required = Math.min(loan, (loan0 * v.amort) / 100);
           const available = cash + fcf - required - v.minCash;
           const extra = Math.min(loan - required, Math.max(0, available) * (v.sweep / 100));
-          loan -= required + extra;
+          loan = minus(loan, required + extra);
           cash += fcf - required - extra;
           list.push({ t, rev, ebitda, interest, tax, fcf, loan, notes, cash });
         }
@@ -156,12 +157,12 @@ export const banking = [
       const cover = base.list.map((r) => (r.interest > 0 ? r.ebitda / r.interest : null));
       const covers = cover.filter((c) => c !== null);
       const lowest = covers.length ? Math.min(...covers) : null;
-      const meets = (hurdle: number) => base.irr > hurdle || near(base.irr, hurdle);
+      const meets = (hurdle: number) => atLeast(base.irr, hurdle);
       const grid = (label: string, format: 'pct' | 'x', pick: (r: NonNullable<ReturnType<typeof run>>) => number): Table => ({ title: label, columns: [{ label: 'Entry multiple', format: 'x' }, ...around(v.exit, 1).map((x) => ({ label: `${n(x, 1)}x exit`, format }))], rows: around(v.entry, 1).map((e) => [e, ...around(v.exit, 1).map((x) => { const r = e > 0 && x > 0 ? run(e, x) : null; return r ? pick(r) : null; })]), highlight: [2], heat: true });
       const affordable = (target: number) => { let [lo, hi] = [Math.max(0.1, (v.ebitda * (v.tl + v.notes) + v.roll - v.minCash) / (v.ebitda * (1 + v.fees / 100)) + 1e-6), 60]; if ((run(lo + 1e-4, v.exit)?.irr ?? 0) < target) return null; while ((run(hi, v.exit)?.irr ?? 9) > target) hi *= 2; for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if ((run(mid, v.exit)?.irr ?? 9) > target) lo = mid; else hi = mid; } return (lo + hi) / 2; };
       return {
         headline: m('irr', 'Sponsor IRR', base.irr, 'pct', undefined, meets(0.2) ? 'good' : meets(0.15) ? 'neutral' : 'bad'),
-        metrics: [m('moic', 'Money multiple', base.moic, 'x'), m('eq', 'Sponsor equity', base.sponsor, 'money'), m('eqp', 'Equity share of capital', base.equity / base.uses, 'pct'), m('lev0', 'Total leverage at entry', v.tl + v.notes, 'x'), m('levN', 'Net leverage at exit', leverage.at(-1)!, 'x'), m('cov', 'Lowest interest coverage', lowest, 'x', lowest === null ? 'There is no interest to cover' : 'EBITDA / interest', lowest !== null && lowest < 2 ? 'warn' : undefined), m('proceeds', 'Sponsor proceeds', base.proceeds, 'money'), m('max', 'Highest entry multiple for a 20% IRR', affordable(0.2), 'x')],
+        metrics: [m('moic', 'Money multiple', base.moic, 'x'), m('eq', 'Sponsor equity', base.sponsor, 'money'), m('eqp', 'Equity share of capital', base.equity / base.uses, 'pct'), m('lev0', 'Total leverage at entry', v.tl + v.notes, 'x'), m('levN', 'Net leverage at exit', leverage.at(-1)!, 'x'), m('cov', 'Lowest interest coverage', lowest, 'x', lowest === null ? 'There is no interest to cover' : 'EBITDA / interest', lowest !== null && above(2, lowest) ? 'warn' : undefined), m('proceeds', 'Sponsor proceeds', base.proceeds, 'money'), m('max', 'Highest entry multiple for a 20% IRR', affordable(0.2), 'x')],
         verdict: meets(0.25) ? { tone: 'good', title: 'Clears a 25% hurdle', text: 'Test it with a lower exit multiple before trusting it.' } : meets(0.2) ? { tone: 'good', title: 'Meets the usual 20% hurdle', text: 'The margin over it is under 5 points a year, so test a weaker exit.' } : { tone: 'warn', title: 'Below the usual 20% hurdle', text: 'The deal needs a lower price, more growth, or a better exit.' },
         charts: [{ type: 'bridge', title: 'Where the equity value comes from', format: 'money0', steps: [{ label: 'Equity in', value: base.equity, total: true }, { label: 'EBITDA growth', value: growth }, { label: 'Multiple change', value: expansion }, { label: 'Debt paydown and cash', value: paydown }, { label: 'Deal fees', value: costs }, { label: 'Exit equity', value: base.exitEv - base.net, total: true }] }, { type: 'bar', title: 'Debt outstanding', x: { label: 'Year' }, y: { label: 'Balance', format: 'money0' }, categories: ['Close', ...base.list.map((r) => String(r.t))], series: [{ name: 'Term loan', values: [base.loan0, ...base.list.map((r) => r.loan)] }, { name: 'Senior notes', values: [base.notes, ...base.list.map((r) => r.notes)] }], stacked: true }, { type: 'line', title: 'IRR by exit year', x: { label: 'Exit year', format: 'int' }, y: { label: 'IRR', format: 'pct' }, series: [{ name: 'Sponsor IRR', points: range(2, 10).map((h) => [h, run(v.entry, v.exit, h)?.irr ?? null]) }], refs: [{ axis: 'y', value: 0.2, label: '20% hurdle' }] }],
         tables: [
@@ -169,7 +170,7 @@ export const banking = [
           grid('Sponsor IRR by entry and exit multiple', 'pct', (r) => r.irr), grid('Money multiple by entry and exit multiple', 'x', (r) => r.moic),
           { title: 'Projections and debt schedule', columns: [{ label: 'Year', format: 'int' }, { label: 'Revenue', format: 'money0' }, { label: 'EBITDA', format: 'money' }, { label: 'Interest', format: 'money' }, { label: 'Cash tax', format: 'money' }, { label: 'Free cash flow', format: 'money' }, { label: 'Term loan', format: 'money' }, { label: 'Notes', format: 'money' }, { label: 'Cash', format: 'money' }, { label: 'Net leverage', format: 'x' }, { label: 'Coverage', format: 'x' }], rows: base.list.map((r, i) => [r.t, r.rev, r.ebitda, r.interest, r.tax, r.fcf, r.loan, r.notes, r.cash, leverage[i], cover[i]]) },
         ],
-        warnings: [...(short ? [`Cash falls below the minimum in year ${short.t}. The company would need a revolver or an equity cure.`] : []), ...(base.exitEv < base.net ? [`Net debt${base.last.cash < 0 ? ', including the cash shortfall,' : ''} exceeds enterprise value at exit, so the equity is worth nothing.`] : [])],
+        warnings: [...(short ? [`Cash falls below the minimum in year ${short.t}. The company would need a revolver or an equity cure.`] : []), ...(above(base.net, base.exitEv) ? [`Net debt${base.last.cash < 0 ? ', including the cash shortfall,' : ''} exceeds enterprise value at exit, so the equity is worth nothing.`] : [])],
       };
     },
     formulas: [{ name: 'IRR', expr: '(Proceeds / Equity)^(1/years) - 1, with no interim dividends' }, { name: 'Value creation', expr: 'EBITDA growth × entry multiple + Δmultiple × exit EBITDA + net debt paid' }],
@@ -218,13 +219,14 @@ export const banking = [
       const breakeven = gap === 0 ? 0 : keep > 0 ? gap / keep : null;
       const paid = deal.price - v.tPrice * v.tShares;
       const value = (synergy * keep) / 0.1;
+      const overpaid = paid > 0 && above(paid, value);
       const [tpe, ape] = [v.tIncome > 0 ? deal.price / v.tIncome : null, alone > 0 ? v.aPrice / alone : null];
       const premiums = around(v.premium, 10).filter((x) => x > -50);
       const mixes = [0, 25, 50, 75, 100];
       return {
         headline: m('acc', 'EPS accretion or dilution', a, 'pct', undefined, a === null ? undefined : even ? 'neutral' : a > 0 ? 'good' : 'bad'),
-        metrics: [m('eps', 'Combined EPS', deal.eps, 'money'), m('eps0', 'Acquirer EPS alone', alone, 'money'), m('cash', 'Accretion before deal amortization', accretion(deal.cashEps), 'pct'), m('be', 'Synergies needed to break even', breakeven, 'money', breakeven === null ? 'At a 100% tax rate, synergies add nothing' : breakeven === 0 ? 'None needed' : 'Pre-tax'), m('price', 'Equity purchase price', deal.price, 'money0'), m('own', 'Target holders own', deal.issued / deal.total, 'pct'), m('tpe', 'P/E paid', tpe, 'x'), m('ape', 'Acquirer P/E', ape, 'x'), m('debt', 'New debt', deal.debt, 'money0'), m('gw', 'Goodwill created', deal.goodwill, 'money0'), m('syv', 'Synergies capitalized at 10% against premium', paid > 0 ? value / paid : null, 'x', 'Below 1x, the premium costs more than the synergies are worth', paid > 0 && value < paid ? 'warn' : undefined)],
-        verdict: a === null ? { tone: 'neutral', title: 'Accretion is undefined', text: 'The acquirer has no positive earnings to compare with.' } : { tone: even ? 'neutral' : a > 0 ? 'good' : 'bad', title: even ? 'Neutral to earnings per share' : a > 0 ? 'Accretive' : 'Dilutive', text: `${paid > 0 && value < paid ? `${a > 0 && !even ? 'Accretion is not value: at' : 'At'} these inputs the premium is larger than the capitalized synergies. ` : ''}Before synergies, fees, and amortization, the earnings yield acquired is ${p(v.tIncome / deal.price)} against a blended after-tax funding cost of ${p(((deal.stockPart * (ape ? 1 / ape : 0)) + deal.cost * keep) / (deal.price + v.fees))}.` },
+        metrics: [m('eps', 'Combined EPS', deal.eps, 'money'), m('eps0', 'Acquirer EPS alone', alone, 'money'), m('cash', 'Accretion before deal amortization', accretion(deal.cashEps), 'pct'), m('be', 'Synergies needed to break even', breakeven, 'money', breakeven === null ? 'At a 100% tax rate, synergies add nothing' : breakeven === 0 ? 'None needed' : 'Pre-tax'), m('price', 'Equity purchase price', deal.price, 'money0'), m('own', 'Target holders own', deal.issued / deal.total, 'pct'), m('tpe', 'P/E paid', tpe, 'x'), m('ape', 'Acquirer P/E', ape, 'x'), m('debt', 'New debt', deal.debt, 'money0'), m('gw', 'Goodwill created', deal.goodwill, 'money0'), m('syv', 'Synergies capitalized at 10% against premium', paid > 0 ? value / paid : null, 'x', 'Below 1x, the premium costs more than the synergies are worth', overpaid ? 'warn' : undefined)],
+        verdict: a === null ? { tone: 'neutral', title: 'Accretion is undefined', text: 'The acquirer has no positive earnings to compare with.' } : { tone: even ? 'neutral' : a > 0 ? 'good' : 'bad', title: even ? 'Neutral to earnings per share' : a > 0 ? 'Accretive' : 'Dilutive', text: `${overpaid ? `${a > 0 && !even ? 'Accretion is not value: at' : 'At'} these inputs the premium is larger than the capitalized synergies. ` : ''}Before synergies, fees, and amortization, the earnings yield acquired is ${p(v.tIncome / deal.price)} against a blended after-tax funding cost of ${p(((deal.stockPart * (ape ? 1 / ape : 0)) + deal.cost * keep) / (deal.price + v.fees))}.` },
         charts: [{ type: 'bridge', title: 'Combined net income', format: 'money0', steps: [{ label: 'Acquirer', value: v.aIncome }, { label: 'Target', value: v.tIncome }, { label: 'Synergies', value: synergy * keep }, { label: 'Funding cost', value: -deal.cost * keep }, { label: 'Amortization', value: -deal.amort * keep }, { label: 'Combined', value: deal.income, total: true }] }, { type: 'split', title: 'Ownership of the combined company', format: 'int', parts: [{ label: 'Acquirer holders', value: v.aShares }, { label: 'Target holders', value: deal.issued }] }],
         tables: [{ title: 'Accretion by premium and stock share', columns: [{ label: 'Premium', format: 'pct' }, ...mixes.map((x) => ({ label: `${x}% stock`, format: 'pct' as const }))], rows: premiums.map((q) => [q / 100, ...mixes.map((x) => accretion(run(q, x, synergy).eps))]), highlight: [premiums.indexOf(v.premium)], heat: true }, { title: 'Accretion by synergies and premium', columns: [{ label: 'Synergies', format: 'money0' }, ...premiums.map((q) => ({ label: p(q / 100, 0), format: 'pct' as const }))], rows: [0, 0.5, 1, 1.5, 2].map((k) => [synergy * k, ...premiums.map((q) => accretion(run(q, v.stock, synergy * k).eps))]), highlight: [2], heat: true }],
       };
@@ -282,7 +284,7 @@ export const banking = [
       const wc = (rev: number) => { const cogs = rev * (1 - v.gross / 100); return { ar: (rev * v.dso) / 365, inv: (cogs * v.dio) / 365, ap: (cogs * v.dpo) / 365 }; };
       let w = wc(v.rev);
       let [rev, ppe, cash, debt, revolver] = [v.rev, v.ppe, v.cash, v.debt, 0];
-      let equity = cash + w.ar + w.inv + ppe - w.ap - debt;
+      let equity = minus(cash + w.ar + w.inv + ppe, w.ap + debt);
       if (equity <= 0) throw new InputError('Opening liabilities exceed assets. Lower the debt or raise the assets.', 'debt');
       const list = range(1, 5).map((t) => {
         rev *= 1 + v.g / 100;
@@ -301,7 +303,7 @@ export const banking = [
         const repay = Math.min(debt, v.repay);
         const before = cash + cfo - capex - dividends - repay;
         // Draw when cash is short, repay the revolver when it is not.
-        const draw = Math.max(-revolver, v.min - before);
+        const draw = Math.max(-revolver, minus(v.min, before));
         const close = before + draw;
         w = next; ppe += capex - dep; debt -= repay; revolver += draw; equity += ni - dividends;
         const net = close - cash;
@@ -311,14 +313,14 @@ export const banking = [
       });
       const last = list.at(-1)!;
       const peak = Math.max(...list.map((r) => r.revolver));
-      const borrows = !near(peak, 0);
+      const borrows = peak > 0;
       const total = (rows: typeof list, pick: (r: (typeof list)[number]) => number) => rows.reduce((t, r) => t + pick(r), 0);
-      const surplus = (r: (typeof list)[number]) => r.cfo - r.capex - r.dividends - r.repay;
-      const thin = list.filter((r) => surplus(r) < 0 && !near(surplus(r), 0)).length;
+      const due = (r: (typeof list)[number]) => r.capex + r.dividends + r.repay;
+      const thin = list.filter((r) => above(due(r), r.cfo)).length;
       // What used the cash up to the year the revolver peaks.
       const toPeak = list.slice(0, list.findIndex((r) => r.revolver === peak) + 1);
-      const [earned, invested, left] = [total(toPeak, (r) => r.cfo), total(toPeak, (r) => r.capex), total(toPeak, surplus)];
-      const cause = earned < 0 ? 'Operations use cash instead of producing it.' : earned < invested ? 'Capital spending takes more cash than operations produce.' : left < 0 && !near(left, 0) ? 'Operations cover capital spending, but not dividends and debt repayments as well.' : 'Operations cover every payment, so the revolver is drawn only to lift cash to the minimum.';
+      const [earned, invested, owed] = [total(toPeak, (r) => r.cfo), total(toPeak, (r) => r.capex), total(toPeak, due)];
+      const cause = earned < 0 ? 'Operations use cash instead of producing it.' : above(invested, earned) ? 'Capital spending takes more cash than operations produce.' : above(owed, earned) ? 'Operations cover capital spending, but not dividends and debt repayments as well.' : 'Operations cover every payment, so the revolver is drawn only to lift cash to the minimum.';
       const line = (label: string, pick: (r: (typeof list)[number]) => number) => [label, ...list.map(pick)];
       const columns = [{ label: 'Line' }, ...list.map((r) => ({ label: `Year ${r.t}`, format: 'money0' as const }))];
       const ok = list.every((r) => Math.abs(r.check) < 1e-6 * r.assets);
@@ -327,7 +329,7 @@ export const banking = [
         metrics: [m('fcf', 'Free cash flow, 5 years', list.reduce((t, r) => t + r.cfo - r.capex, 0), 'money0'), m('cash', 'Closing cash', last.cash, 'money0'), m('peak', 'Peak revolver balance', peak, 'money0', undefined, borrows ? 'warn' : 'good'), m('lev', 'Net debt / EBITDA, year 5', last.ebitda > 0 ? (last.debt + last.revolver - last.cash) / last.ebitda : null, 'x'), m('roe', 'Return on equity, year 5', last.equity + list[3].equity > 0 ? last.ni / ((last.equity + list[3].equity) / 2) : null, 'pct'), m('check', 'Balance check', ok ? 'Balances' : 'Does not balance', 'num', undefined, ok ? 'good' : 'bad')],
         verdict: borrows ? { tone: 'warn', title: 'The plan needs outside funding', text: `The revolver peaks at ${n(peak, peak < 10 ? 2 : 0)}. ${cause}` }
           : !thin ? { tone: 'good', title: 'Self-funding', text: 'Operations cover investment, dividends, and debt repayments every year.' }
-          : last.cash > v.cash || near(last.cash, v.cash) ? { tone: 'good', title: 'Self-funding over five years', text: `Operations cover investment, dividends, and debt repayments over the five years as a whole. In ${thin} of them they fall short, and cash in hand fills the gap.` }
+          : atLeast(last.cash, v.cash) ? { tone: 'good', title: 'Self-funding over five years', text: `Operations cover investment, dividends, and debt repayments over the five years as a whole. In ${thin} of them they fall short, and cash in hand fills the gap.` }
           : { tone: 'neutral', title: 'Paid for partly from cash in hand', text: 'Operations do not cover investment, dividends, and debt repayments, so cash in hand pays the rest. The plan does not borrow.' },
         charts: [{ type: 'bar', title: 'EBITDA, net income, and free cash flow', x: { label: 'Year' }, y: { label: 'Amount', format: 'money0' }, categories: list.map((r) => String(r.t)), series: [{ name: 'EBITDA', values: list.map((r) => r.ebitda) }, { name: 'Net income', values: list.map((r) => r.ni) }, { name: 'Free cash flow', values: list.map((r) => r.cfo - r.capex) }] }, { type: 'line', title: 'Cash and debt', x: { label: 'Year', format: 'int' }, y: { label: 'Balance', format: 'money0', zero: true }, series: [{ name: 'Cash', points: [[0, v.cash], ...list.map((r): [number, number] => [r.t, r.cash])] }, { name: 'Total debt', points: [[0, v.debt], ...list.map((r): [number, number] => [r.t, r.debt + r.revolver])] }] }],
         tables: [
@@ -397,8 +399,8 @@ export const banking = [
         const others = total - pool;
         const target = r.pool / 100;
         let newPool = pool;
-        if (own + target < 1 && pool / (total / (1 - own)) < target) newPool = (target * others) / (1 - own - target);
-        else if (own + target >= 1) throw new InputError(`${r.name}: the raise and pool together take the whole company.`, 'rounds');
+        if (above(1, own + target) && pool / (total / (1 - own)) < target) newPool = (target * others) / (1 - own - target);
+        else if (atLeast(own + target, 1)) throw new InputError(`${r.name}: the raise and pool together take the whole company.`, 'rounds');
         const preShares = others + newPool;
         const price = r.pre / preShares;
         const issued = r.raise / price;
@@ -418,7 +420,7 @@ export const banking = [
         for (const k of order) {
           const standing = claims.reduce((t, c, j) => t + (converted[j] || j === k ? 0 : c), 0);
           const sharing = v.founders + pool + investors.reduce((t, i, j) => t + (converted[j] || j === k ? i.shares : 0), 0);
-          if ((exit - standing) / sharing > claims[k] / investors[k].shares) converted[k] = true;
+          if (above((exit - standing) / sharing, claims[k] / investors[k].shares)) converted[k] = true;
           else break;
         }
         const standing = claims.reduce((t, c, j) => t + (converted[j] ? 0 : c), 0);
