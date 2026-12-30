@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import sitemap from '@/app/sitemap';
-import { SIMULATIONS, relatedSimulations, simulationPath, topicPath } from '@/app/lib/simulations/catalog';
+import { PUBLISHED, SIMULATIONS, relatedSimulations, simulationPath, topicPath, updatedOn } from '@/app/lib/simulations/catalog';
 import { createLinker } from '@/app/lib/simulations/cross-links';
-import { GUIDES, paragraphs } from '@/app/lib/simulations/guides';
+import { GUIDES, paragraphs, type Guide } from '@/app/lib/simulations/guides';
 import { SEARCH, pageHeading } from '@/app/lib/simulations/seo';
 import { TOPICS, TOPIC_IDS } from '@/app/lib/simulations/topics';
 import { SITE_URL } from '@/app/lib/profile';
 import { simulationGraph } from '@/app/lib/structured-data';
 
 const slugs = SIMULATIONS.map((s) => s.slug);
+const loadGuides = async (): Promise<Record<string, Guide>> => Object.assign({}, ...(await Promise.all(Object.values(GUIDES).map((load) => load()))));
 
 describe('search titles and descriptions', () => {
   it('cover every simulation once, each with its own words', () => {
@@ -54,8 +55,24 @@ describe('links between simulations', () => {
     expect(createLinker('x', 1)('A DCF and an LBO buyout').filter((s) => typeof s !== 'string')).toHaveLength(1);
   });
 
+  it.each([
+    ['interest-rate-tree', 'A tree replaces an infinity of possible futures with a handful you can draw.'],
+    ['roth-vs-traditional', 'To compare fairly, assume that the traditional saver invests the yearly tax saving in an ordinary account.'],
+    ['optimal-execution', 'Every sensible schedule lies on one curve, called the efficient frontier.'],
+    ['holding-period-yield', 'Portfolio reports chain several of them together into a time-weighted return.'],
+    ['retirement-income', 'You withdraw enough each year to cover spending beyond your pension or Social Security.'],
+  ])('leave words with another meaning alone in %s', (slug, text) => {
+    expect(createLinker(slug)(text)).toEqual([text]);
+  });
+
+  it.each(['beta-capm', 'bond-valuation', 'yield-curve-bootstrap', 'minimum-variance-hedge', 'quoted-price-yields'])('lead from the %s guide to futures pricing', async (slug) => {
+    const guide = (await loadGuides())[slug];
+    const segments = [guide.idea, guide.how, guide.example, guide.practice].flatMap(paragraphs).flatMap(createLinker(slug));
+    expect(segments).toContainEqual({ text: expect.stringMatching(/futures/), slug: 'forward-futures-pricing' });
+  });
+
   it('reach every page from several others', async () => {
-    const guides = Object.assign({}, ...(await Promise.all(Object.values(GUIDES).map((load) => load()))));
+    const guides = await loadGuides();
     const inbound = new Map(slugs.map((s) => [s, new Set<string>()]));
     for (const entry of SIMULATIONS) {
       const link = createLinker(entry.slug);
@@ -74,7 +91,13 @@ describe('links between simulations', () => {
 describe('dates and structured data', () => {
   it('give every simulation and topic a real lastmod in the sitemap', () => {
     const entries = new Map(sitemap().map((e) => [e.url, e.lastModified]));
-    for (const path of [...slugs.map(simulationPath), ...TOPIC_IDS.map(topicPath)]) expect(String(entries.get(`${SITE_URL}${path}`)), path).toMatch(/2026/);
+    const expected = [...slugs.map((s) => [simulationPath(s), updatedOn(s)]), ...TOPIC_IDS.map((id) => [topicPath(id), PUBLISHED])];
+    for (const [path, date] of expected) {
+      const modified = new Date(entries.get(`${SITE_URL}${path}`) ?? NaN);
+      expect(modified.getTime(), path).toBe(Date.parse(date));
+      expect(modified.getTime(), path).toBeGreaterThanOrEqual(Date.parse(PUBLISHED));
+      expect(modified.getTime(), path).toBeLessThanOrEqual(Date.now());
+    }
   });
 
   it('claim no ratings, and place each page under its topic', () => {

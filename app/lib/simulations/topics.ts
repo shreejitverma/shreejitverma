@@ -24,7 +24,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Nine interactive options tools: Black-Scholes, implied volatility, American and exotic options, the volatility smile, delta hedging, and strategies.',
     intro: [
       'An option price depends on five things you can look up and one you cannot: how much the stock will move. Most work with options is about that last number. You infer it from prices, compare it with your own view, and trade the difference.',
-      'These tools follow that path. The first ones price a single option. The next ones read what the market is saying. The rest show what happens to a position, from a simple covered call to a book hedged every day.',
+      'These tools follow that path. Some price a single option. Others read what the market is saying. The rest show what happens to a position, from a simple covered call to an option hedged every day.',
     ],
     choose: [
       ['What is a European option worth, and how will its price react?', 'black-scholes'],
@@ -64,7 +64,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Six fixed income tools: bond price and duration, yield curve bootstrapping, SOFR swaps, caps and swaptions, Vasicek and CIR, and a rate tree.',
     intro: [
       'Fixed income looks complicated because there are so many products. Underneath there is one idea: a payment on a future date is worth less today, and the yield curve says how much less. Bonds, swaps, and swaptions are different ways to package those payments.',
-      'These tools start from a single bond, build the curve, and then use it. Risk is shown the way a desk quotes it, as the money gained or lost for each basis point.',
+      'These tools start from a single bond, build the curve, and then use it. For bonds, swaps, and swaptions, risk is shown the way a desk quotes it, as the money gained or lost for each basis point.',
     ],
     choose: [
       ['What is this bond worth, and how sensitive is it to yields?', 'bond-valuation'],
@@ -74,7 +74,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
       ['How do interest rates move over years?', 'short-rate-models'],
       ['How is a rate model drawn as a tree?', 'interest-rate-tree'],
     ],
-    order: 'Learn duration and DV01 on one bond first. Bootstrap a curve next, because the swap needs it. Once a swap at the par rate being worth zero makes sense to you, options on swaps are a small step. The short-rate models and the tree explain where prices come from when a product has a choice built in.',
+    order: 'Learn duration and DV01 on one bond first. Bootstrap a curve next, because the swap needs it. Once a swap at the par rate being worth zero makes sense to you, options on swaps are a small step. The short-rate models and the tree show how rates can move, which is what a price depends on when a product has a choice built in.',
   },
   banking: {
     heading: 'Investment Banking Models',
@@ -82,7 +82,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Eight models an analyst builds by hand: three-statement, WACC, DCF, comparable companies, merger, LBO, IPO, and cap table. No spreadsheet needed.',
     intro: [
       'Investment banking analysts value the same company several ways, because each method can be wrong in its own way. A DCF depends on a forecast. Comparable companies depend on the market being right about the neighbors. An LBO depends on what lenders allow. Where the answers overlap, you have a range you can defend.',
-      'These models work like the spreadsheets, with every line shown. They are quick to change, so they suit learning, interviews, and a first check of a deal. Each one also answers the question a senior banker asks next, such as what growth the current price assumes.',
+      'These models work like the spreadsheets, with the main lines shown. They are quick to change, so they suit learning, interviews, and a first check of a deal. Several also answer the question a senior banker asks next, such as what growth the current price assumes.',
     ],
     choose: [
       ['How do the three financial statements fit together?', 'three-statement-model'],
@@ -102,7 +102,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Six credit models: default probability from CDS spreads, the Merton model, CVA, mortgage prepayment, a tranche waterfall, and loan pricing with RAROC.',
     intro: [
       'Credit risk comes down to three numbers: the chance of default, how much you are owed at that moment, and how much you lose. The models here differ in where they find the first one. A CDS spread gives the market’s answer. The Merton model reads it from the share price. A bank uses its own records.',
-      'The last two tools deal with pools of loans, where the interesting question is who takes the loss first.',
+      'The last two tools deal with pools of loans, where the questions are how soon the money comes back and who takes the first loss.',
     ],
     choose: [
       ['What default probability does the market charge for?', 'credit-default-swap'],
@@ -112,7 +112,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
       ['What happens to mortgage bonds when borrowers refinance?', 'mortgage-prepayment-psa'],
       ['Which investor takes the first loss in a securitization?', 'securitization-waterfall'],
     ],
-    order: 'Start with the credit default swap, since spread, recovery, and default probability appear in every other model. Compare its answer with the Merton model for the same company. CVA then applies the same default curve to a derivative. The waterfall and the mortgage pool can be read on their own.',
+    order: 'Start with the credit default swap, since default probability and recovery appear in every other model except the mortgage pool. Compare its answer with the Merton model for the same company. CVA then applies the same default curve to a derivative. The waterfall and the mortgage pool can be read on their own.',
   },
   portfolio: {
     heading: 'Portfolio Calculators',
@@ -137,7 +137,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     title: 'Corporate Finance Calculators: NPV, Ratios, EVA, Valuation',
     description: 'Sixteen tools for corporate finance and accounting: NPV and IRR, financial ratios, DuPont, dividend models, EPS, EVA, Z-score, depreciation, and HHI.',
     intro: [
-      'Corporate finance asks three questions. Which projects deserve money? How should the company pay for them? And do the accounts show that it is working? The tools below are grouped around those questions, with the accounting rules that feed them.',
+      'Corporate finance asks three questions. Which projects deserve money? How should the company pay for them? And do the accounts show that it is working? The tools below work on those questions, on what a share is worth, and on the accounting rules that feed both.',
       'They follow the CFA and MBA curriculum closely, so the terms match what you will see in a textbook, and the US tax rules where they matter are current.',
     ],
     choose: [
@@ -166,7 +166,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Seven statistics tools with charts: z-test, t-test, chi-square, F-test and ANOVA, normal and t distributions, binomial and Poisson, and regression.',
     intro: [
       'A statistical test answers one question: could chance alone have produced this? Which test to use depends on what you measured. Averages, counts, and spreads each have their own.',
-      'Every tool shows the distribution with your result marked on it, so a p-value is an area you can see and not just a number. The examples come from trading and business.',
+      'The test tools show the distribution with your result marked on it and the rejection region shaded, so you can see how far out the result falls. Most examples come from trading and business.',
     ],
     choose: [
       ['Is this average or conversion rate different, with a large sample?', 'z-test'],
@@ -209,7 +209,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Four borrowing tools: a full US mortgage payment, an amortization schedule with extra payments, any loan’s payment and APR, and the cost of a pause.',
     intro: [
       'The monthly payment is the number a lender advertises and the least useful one for comparing loans. A longer term always lowers it, and always costs more. What matters is the total interest, the true rate after fees, and how fast the balance falls.',
-      'These tools show all three. None of them asks for your name or sends your numbers anywhere, so you can try an offer in private before you talk to a lender.',
+      'Between them, these tools show all three. None of them asks for your name or sends your numbers anywhere, so you can try an offer in private before you talk to a lender.',
     ],
     choose: [
       ['What will a US home cost me each month, all in?', 'mortgage'],
@@ -217,7 +217,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
       ['What is the payment and the true rate on this loan?', 'loan-payment'],
       ['What does skipping payments really cost?', 'loan-deferment'],
     ],
-    order: 'Start with the loan payment tool to see how term and fees change the true cost. The amortization schedule then shows why early payments are nearly all interest, and what an extra payment does about it. The mortgage tool adds what a US homeowner pays on top.',
+    order: 'Start with the loan payment tool to see how term and fees change the true cost. The amortization schedule then shows why early payments are mostly interest, and what an extra payment does about it. The mortgage tool adds what a US homeowner pays on top.',
   },
   investing: {
     heading: 'Investing, Retirement, and Tax Calculators',
@@ -225,7 +225,7 @@ export const TOPICS: Record<CategoryId, Topic> = {
     description: 'Nineteen personal finance tools: paycheck tax, 401(k), Roth, 529, retirement odds, CAGR, XIRR, CDs, margin, and EPF, SSY, ELSS, and TDS for India.',
     intro: [
       'Most money decisions depend on a few forces that work slowly: compounding, fees, tax, and inflation. They are hard to judge by feel, and easy to see on a chart that covers thirty years.',
-      'The tools use the actual rules. US pages follow the IRS limits for 2026 and 2027. Indian pages follow the Income-tax Act 2025 and the wage ceiling in force from September 2026. Where the future is uncertain they show a range, not a single comforting number.',
+      'The tools use the actual rules. The US income tax and 401(k) pages follow the IRS figures for 2026 and 2027. The Indian pages follow the Income-tax Act 2025 and the wage ceiling in force from September 2026. The retirement and lump sum tools show a range of outcomes, not a single comforting number.',
     ],
     choose: [
       ['What is my take-home pay in the US?', 'us-income-tax'],

@@ -9,10 +9,10 @@
 
 export const SEARCH: Record<string, [title: string, description: string]> = {
   // Options
-  'black-scholes': ['Black-Scholes Calculator: Option Price and Greeks', 'Price European calls and puts and see delta, gamma, vega, theta, and rho at once. Charts show how each one changes with the stock price.'],
+  'black-scholes': ['Black-Scholes Calculator: Option Price and Greeks', 'Price European calls and puts and see delta, gamma, vega, theta, and rho at once. Charts show how the price, delta, and gamma change with the stock price.'],
   'implied-volatility': ['Implied Volatility Calculator: From Option Price to IV', 'Enter an option price to get its implied volatility, the expected daily move, and the value of the option under your own volatility forecast.'],
   'american-options': ['American Option Calculator: Binomial Tree Pricing', 'Price American calls and puts on a binomial tree. See the early exercise boundary, the premium over a European option, and when to exercise.'],
-  'volatility-smile': ['Volatility Smile Calculator: SVI Model and Arbitrage Check', 'Shape an SVI volatility smile, test it for butterfly arbitrage, and read the risk reversal, the butterfly, and the implied price distribution.'],
+  'volatility-smile': ['Volatility Smile Calculator: SVI Model and Arbitrage Check', 'Shape an SVI volatility smile, test it for butterfly arbitrage, and read the risk reversal, the butterfly, and the implied return distribution.'],
   'exotic-options': ['Exotic Option Calculator: Asian, Barrier, Lookback, Digital', 'Monte Carlo prices with a confidence interval for Asian, barrier, lookback, and digital options, compared with the plain option.'],
   'delta-hedging': ['Delta Hedging Simulator: P&L of a Hedged Option', 'Sell or buy an option, hedge it along simulated paths, and see how implied against realized volatility, costs, and timing decide the profit.'],
   'covered-call': ['Covered Call Calculator: Income, Break-Even, Max Profit', 'Work out the premium, the return if called, the break-even, and the chance of assignment before you sell a call against your shares.'],
@@ -38,7 +38,7 @@ export const SEARCH: Record<string, [title: string, description: string]> = {
   'yield-curve-bootstrap': ['Yield Curve Bootstrapping Calculator: Zero and Forward Rates', 'Turn par yields into discount factors, zero rates, and forward rates, and see why the forward curve shows every kink.'],
   'interest-rate-swap': ['Interest Rate Swap Calculator: Value, Par Rate, DV01', 'Value a fixed-for-floating SOFR swap from a zero curve. Get the par swap rate, DV01, annuity, and every cash flow of both legs.'],
   'caps-floors-swaptions': ['Swaption, Cap, and Floor Calculator: Black-76 and Bachelier', 'Price caps, floors, and swaptions with normal or lognormal volatility, with forward DV01, vega, and the value in basis points.'],
-  'short-rate-models': ['Vasicek and CIR Model Simulator: Short Rate Paths', 'Simulate mean-reverting interest rates and get the zero curve, the long-run volatility, and the probability of negative rates.'],
+  'short-rate-models': ['Vasicek and CIR Model Simulator: Short Rate Paths', 'Simulate mean-reverting interest rates and get the zero curve, the spread of rates at the horizon, and the probability of negative rates.'],
   'interest-rate-tree': ['Interest Rate Tree Calculator: Binomial Short Rates', 'Build a recombining short-rate tree with drift and decaying volatility, and read the rate, mean, and spread at every step.'],
   // Money markets and FX
   'forward-futures-pricing': ['Futures Price Calculator: Cost of Carry and Arbitrage', 'Find the fair futures price from spot, financing, dividends, storage, and convenience yield, plus the arbitrage profit and margin calls.'],
@@ -52,7 +52,7 @@ export const SEARCH: Record<string, [title: string, description: string]> = {
   'bank-discount-yield': ['T-Bill Yield Calculator: Bank Discount Rate to True Yield', 'Convert a Treasury bill’s bank discount rate into the return you really earn, and see why the quoted rate always looks lower.'],
   'purchase-price-yields': ['Yield Calculator From Purchase Price and Days Held', 'Enter what you paid, what you received, and the days between to get five yield measures, from holding period to effective annual.'],
   'quoted-price-yields': ['T-Bill Price Calculator: Index Quote to Invoice Price', 'Turn a price quoted as 100 minus the discount rate into the invoice price of the bill, the discount in dollars, and its true yield.'],
-  'compounding-converter': ['Compounding Calculator: APR to APY at Any Frequency', 'Convert a rate between annual, semiannual, monthly, daily, and continuous compounding, and see the same growth under each.'],
+  'compounding-converter': ['Compounding Calculator: APR to APY at Any Frequency', 'Convert a rate between annual, semiannual, monthly, daily, and continuous compounding, and see its growth against simple interest.'],
   // Investment banking
   'dcf-valuation': ['DCF Calculator: Discounted Cash Flow Valuation Model', 'Forecast free cash flow, set a terminal value, and get enterprise value and value per share, plus the growth today’s price assumes.'],
   'lbo-model': ['LBO Calculator: Leveraged Buyout Model With IRR and MOIC', 'Model sources and uses, two debt tranches, and a cash sweep. Get sponsor IRR, MOIC, the value bridge, and the highest price that works.'],
@@ -66,8 +66,8 @@ export const SEARCH: Record<string, [title: string, description: string]> = {
   'credit-default-swap': ['CDS Calculator: Default Probability From Credit Spread', 'Turn a CDS spread and a recovery rate into hazard rates and default probabilities, the upfront payment, CS01, and jump to default.'],
   'merton-credit-model': ['Merton Model Calculator: Distance to Default', 'Use equity value, volatility, and debt to solve for asset value, distance to default, default probability, and the credit spread.'],
   'credit-valuation-adjustment': ['CVA Calculator: Counterparty Credit Risk on a Swap', 'Simulate the exposure of an interest rate swap and price CVA and DVA, with expected exposure, PFE, and the running spread.'],
-  'mortgage-prepayment-psa': ['MBS Calculator: PSA Prepayment, WAL, and Price', 'Project mortgage pool cash flows at any PSA speed. Get average life, price, duration, and how prepayments change with rates.'],
-  'securitization-waterfall': ['Securitization Waterfall Model: Senior, Mezzanine, Equity', 'Run a loan pool through three tranches and find each one’s IRR and the default rate at which it first takes a loss.'],
+  'mortgage-prepayment-psa': ['MBS Calculator: PSA Prepayment, WAL, and Price', 'Project mortgage pool cash flows at any PSA speed. Get average life, price, and duration, and compare life and price at different speeds.'],
+  'securitization-waterfall': ['Securitization Waterfall Model: Senior, Mezzanine, Equity', 'Run a loan pool through three tranches. Get the IRR of each, and the default rate at which the senior and mezzanine first take a loss.'],
   raroc: ['RAROC Calculator: Risk-Adjusted Return on a Loan', 'Charge a loan for funding, costs, expected loss, and capital, then see its RAROC, economic profit, and the lowest rate that clears the hurdle.'],
   // Corporate finance
   'capital-budgeting': ['NPV and IRR Calculator: Compare Projects on a Budget', 'Get NPV, IRR, MIRR, payback, and profitability index for up to ten projects, and the set that adds the most value within a budget.'],
@@ -103,7 +103,7 @@ export const SEARCH: Record<string, [title: string, description: string]> = {
   'hedge-fund-fees': ['Hedge Fund Fee Calculator: 2 and 20, Hurdle, High-Water Mark', 'Split a fund’s return into management fee, incentive fee, and what investors keep, under hard or soft hurdles.'],
   'retirement-income': ['Retirement Calculator: Will Your Savings Last?', 'Test a savings and spending plan against a thousand simulated markets, and see how often the money lasts to the age you choose.'],
   'net-worth': ['Net Worth Calculator: Assets, Debts, and Projection', 'Add up what you own and owe, check your cash cushion and debt ratios, and project your net worth over the years ahead.'],
-  'lump-sum-growth': ['Lump Sum Investment Calculator: Range of Outcomes', 'See the likely range for a one-time investment after fees, tax, and inflation, and compare it with investing in installments.'],
+  'lump-sum-growth': ['Lump Sum Investment Calculator: Range of Outcomes', 'See the likely range for a one-time investment after fees, the median after tax and inflation, and how investing in installments compares.'],
   xirr: ['XIRR Calculator: Annual Return on Irregular Cash Flows', 'Enter dated deposits and withdrawals to get the XIRR, the money multiple, and how it compares with a benchmark return.'],
   cagr: ['CAGR Calculator: Compound Annual Growth Rate', 'Get the yearly growth rate between two values, after inflation if you like, with the doubling time and the simple average for contrast.'],
   'stock-profit-loss': ['Stock Profit Calculator: Gain After Tax and Fees', 'Work out the profit on a trade after commissions, dividends, and US capital gains tax, and the gain left in unsold shares.'],
@@ -117,7 +117,7 @@ export const SEARCH: Record<string, [title: string, description: string]> = {
   'college-savings-529': ['529 Plan Calculator: College Cost and Monthly Savings', 'Project the cost of college and your 529 balance, the monthly amount that closes the gap, and the tax the plan saves.'],
   'sukanya-samriddhi-yojana': ['Sukanya Samriddhi Yojana Calculator: SSY Maturity Value', 'Work out the maturity amount, interest, and yearly schedule of an SSY account at the current rate, and its value in today’s rupees.'],
   'employees-provident-fund': ['EPF Calculator: Provident Fund Balance at Retirement', 'Project an EPF balance with raises, the EPS pension split under the 2026 wage ceiling, and voluntary contributions.'],
-  'elss-tax-saver': ['ELSS Calculator: SIP Returns, Tax Saved, and Lock-In', 'Project a monthly or one-time ELSS investment, the deduction it earns, the tax on gains, and when each installment unlocks.'],
+  'elss-tax-saver': ['ELSS Calculator: SIP Returns, Tax Saved, and Lock-In', 'Project a monthly or one-time ELSS investment, the deduction it earns, the tax on gains, and when the first and last units unlock.'],
   'tds-india': ['TDS Calculator: Rates and Limits Under Section 393', 'Check whether tax must be deducted on a payment in India, at what rate, and how much, under the Income-tax Act 2025.'],
 };
 
