@@ -238,7 +238,7 @@ export const regional = [
       const list = range(v.age, v.retire - 1).map((a, k) => {
         const wage = v.wage * (1 + v.raise / 100) ** k;
         const own = (wage * v.own) / 100;
-        const toEps = v.eps ? Math.min((wage * v.er) / 100, Math.min(wage, v.ceiling) * 0.0833) : 0;
+        const toEps = v.eps && a < 58 ? Math.min((wage * v.er) / 100, Math.min(wage, v.ceiling) * 0.0833) : 0;
         const er = (wage * v.er) / 100 - toEps;
         // Monthly running balance, credited once a year.
         let [balance, credit] = [x, 0];
@@ -259,7 +259,7 @@ export const regional = [
     },
     formulas: [{ name: 'EPS share', expr: '8.33% × min(wage, ceiling)' }, { name: 'Employer to EPF', expr: 'Employer share - EPS share' }],
     insights: ['Calculators that put the whole employer 12% into EPF overstate the balance. Part of it goes to the pension scheme.', 'Transfer the account when you change jobs. Withdrawing resets decades of compounding.'],
-    assumptions: ['One interest rate throughout. Interest accrues monthly and is credited yearly.', 'The higher ceiling took effect on 17 September 2026; earlier service used ₹15,000.'],
+    assumptions: ['One interest rate throughout. Interest accrues monthly and is credited yearly.', 'Pension scheme contributions stop at 58. From then on the whole employer share goes to EPF.', 'The higher ceiling took effect on 17 September 2026; earlier service used ₹15,000.'],
     sources: [{ label: 'EPF wage ceiling raised to ₹25,000', url: 'https://www.caclubindia.com/articles/epf-wage-ceiling-increased-to-rs-25000-from-rs-15000-new-rules-from-17th-september-2026-56352.asp' }, { label: 'PIB: Central Board of Trustees recommends 8.25% for 2025-26', url: 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2234502&reg=48&lang=2' }],
   }),
 

@@ -310,12 +310,12 @@ export const statistics = [
       const multiples = [1, 2, 3, 4, 5, 6];
       return {
         headline: m('inside', 'Probability between the two values', inside, 'pct4'),
-        metrics: [m('below', 'Probability below', cdf(v.a), 'pct4'), m('above', 'Probability above', t ? tCdf(-z(v.b), v.df) : normCdf(-z(v.b)), 'pct4'), m('q', `Value at the ${n(v.q)}th percentile`, quantile, 'num'),
+        metrics: [m('below', 'Probability below', cdf(v.a), 'pct4'), m('above', 'Probability above', t ? tCdf(-z(v.b), v.df) : normCdf(-z(v.b)), 'pct4'), m('q', `Value at percentile ${n(v.q)}`, quantile, 'num'),
           m('sd', 'Standard deviation', t ? (v.df > 2 ? v.sigma * Math.sqrt(v.df / (v.df - 2)) : null) : v.sigma, 'num', t && v.df <= 2 ? 'Infinite or undefined at 2 or fewer degrees of freedom' : undefined),
           m('pa', 'Density at the lower value', pdf(v.a), 'num'), m('kurt', 'Excess kurtosis', t ? (v.df > 4 ? 6 / (v.df - 4) : null) : 0, 'num2', t && v.df <= 4 ? 'Infinite or undefined at 4 or fewer degrees of freedom' : undefined)],
         charts: [
           { type: 'line', title: 'Density', x: { label: 'Value', format: 'num2' }, y: { label: 'Density', format: 'num', zero: true }, series: [{ name: t ? `Student t, ${n(v.df)} df` : 'Normal', points: curve(pdf, lo, hi, 301) }, ...(t ? [{ name: 'Normal, same scale', points: curve((x) => normPdf(z(x)) / v.sigma, lo, hi, 301), muted: true }] : [])], shade: [{ from: v.a, to: v.b, label: 'Inside' }] },
-          { type: 'line', title: 'Cumulative probability', x: { label: 'Value', format: 'num2' }, y: { label: 'P(X ≤ x)', format: 'pct', min: 0, max: 1 }, series: [{ name: 'CDF', points: curve(cdf, lo, hi) }], refs: [{ axis: 'x', value: quantile, label: `${n(v.q)}th percentile` }] },
+          { type: 'line', title: 'Cumulative probability', x: { label: 'Value', format: 'num2' }, y: { label: 'P(X ≤ x)', format: 'pct', min: 0, max: 1 }, series: [{ name: 'CDF', points: curve(cdf, lo, hi) }], refs: [{ axis: 'x', value: quantile, label: `Percentile ${n(v.q)}` }] },
         ],
         tables: [{ title: 'Two-sided tail probability by distance from the mean', columns: [{ label: 'Scale units', format: 'int' }, { label: 'Normal', format: 'pct4' }, { label: t ? `t, ${n(v.df)} df` : 't, 4 df', format: 'pct4' }], rows: multiples.map((k) => [k, 2 * normCdf(-k), 2 * tCdf(-k, t ? v.df : 4)]) }],
       };

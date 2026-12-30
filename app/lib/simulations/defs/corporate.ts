@@ -129,6 +129,7 @@ export const corporate = [
       const [r0, rd] = [v.r0 / 100, v.rd / 100];
       const t = v.theory === 'none' ? 0 : v.tax / 100;
       const vu = (v.ebit * (1 - t)) / r0;
+      if (!(vu > 0)) throw new InputError('A 100% tax rate leaves nothing for investors, so the firm has no value. Lower the tax rate.', 'tax');
       const hit = v.theory === 'tradeoff' ? v.distress / 100 : 0;
       const at = (debt: number) => {
         const share = debt / vu;

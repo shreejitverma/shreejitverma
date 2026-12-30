@@ -326,6 +326,7 @@ export const banking = [
       const offer = fair * (1 - v.discount / 100);
       const base = v.primary + v.secondary;
       if (!(base > 0)) throw new InputError('The deal needs at least some shares for sale.', 'primary');
+      if (v.secondary > v.existing) throw new InputError('Holders cannot sell more shares than exist.', 'secondary');
       const shoe = (base * v.shoe) / 100;
       const exercised = v.pop >= 0;
       const newShares = v.primary + (exercised ? shoe : 0);
@@ -339,9 +340,8 @@ export const banking = [
       return {
         headline: m('offer', 'Offer price', offer, 'money'),
         metrics: [m('fair', 'Fair value per share', fair, 'money'), m('net', 'Net proceeds to the company', net, 'money'), m('sell', 'Net proceeds to selling holders', v.secondary * offer * (1 - v.spread / 100), 'money'), m('cap', 'Market value at the first close', total * close, 'money0'), m('left', 'Money left on the table', left, 'money', 'Shares sold × first-day gain', left > 0 ? 'warn' : undefined), m('fees', 'Underwriting fees', sold * offer * (v.spread / 100), 'money'), m('float', 'Free float', sold / total, 'pct'), m('dil', 'Dilution to existing holders', newShares / total, 'pct'), m('shoe', 'Greenshoe shares', shoe, 'num2', exercised ? 'Exercised: the stock is at or above the offer' : 'Not exercised: underwriters buy in the market to support the price')],
-        verdict: v.pop > 0 ? { tone: 'warn', title: `${n(left, 1)} went to first-day buyers`, text: `That is ${p(left / (sold * offer * (v.spread / 100)), 0)} of what the bankers were paid in fees.` } : v.pop === 0 ? { tone: 'neutral', title: 'The stock closed at the offer price', text: 'First-day buyers gained nothing, and the underwriters have no price to support.' } : { tone: 'bad', title: 'The deal broke issue', text: `The syndicate covers its ${n(shoe, 2)}-share short below the offer price, which supports the stock and earns ${n(profitShort, 2)}.` },
+        verdict: v.pop > 0 ? { tone: 'warn', title: `${n(left, 1)} went to first-day buyers`, text: v.spread > 0 ? `That is ${p(left / (sold * offer * (v.spread / 100)), 0)} of what the bankers were paid in fees.` : 'The company and the selling holders could have had that money at a higher offer price.' } : v.pop === 0 ? { tone: 'neutral', title: 'The stock closed at the offer price', text: 'First-day buyers gained nothing, and the underwriters have no price to support.' } : { tone: 'bad', title: 'The deal broke issue', text: `The syndicate covers its ${n(shoe, 2)}-share short below the offer price, which supports the stock and earns ${n(profitShort, 2)}.` },
         charts: [{ type: 'split', title: 'Ownership after the IPO', format: 'num2', parts: [{ label: 'Existing holders', value: v.existing - v.secondary }, { label: 'IPO investors', value: sold }] }, { type: 'line', title: 'Cost of underpricing', x: { label: 'First-day return', format: 'pct' }, y: { label: 'Money left on the table', format: 'money0' }, series: [{ name: 'Left on the table', points: linspace(0, 1, 41).map((x) => [x, (base + shoe) * offer * x]) }], refs: [{ axis: 'x', value: Math.max(0, v.pop / 100), label: 'This deal' }] }],
-        warnings: v.secondary > v.existing ? ['Holders cannot sell more shares than exist.'] : [],
       };
     },
     formulas: [{ name: 'Money left on the table', expr: 'Shares sold × (First close - Offer price)' }],

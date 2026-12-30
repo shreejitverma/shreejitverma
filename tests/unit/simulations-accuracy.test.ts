@@ -13,7 +13,7 @@ import { formatValue } from '@/app/lib/simulations/format';
 import { bsm, greeks, impliedVol } from '@/app/lib/simulations/math/options';
 import { ols } from '@/app/lib/simulations/math/linalg';
 import { ordinaryTax } from '@/app/lib/simulations/us-tax';
-import type { AnyDefinition, BarChart, BridgeChart, LineChart, Result } from '@/app/lib/simulations/types';
+import type { AnyDefinition, BarChart, BridgeChart, LineChart, Result, ScatterChart } from '@/app/lib/simulations/types';
 
 const definitions = new Map<string, AnyDefinition>();
 beforeAll(async () => {
@@ -269,6 +269,26 @@ describe('portfolio and trading', () => {
     near(f.get('sharpe'), 0.22808751349071, 1e-7); near(f.get('mv'), 0.0536508668693788, 1e-7);
     [0.4423410359767539, 0.24839667554401154, 0.3092622884792346, 0].forEach((w, i) => expect(Math.abs((f.tables![0].rows[i][1] as number) - w)).toBeLessThan(1e-4));
   });
+  it('equal expected returns leave only risk to minimize, all along the frontier', () => {
+    // Uncorrelated minimum-variance weights are proportional to 1 / variance.
+    const mix = (vols: number[]) => { const each = vols.map((vol) => 1 / vol ** 2); const total = each.reduce((a, b) => a + b, 0); return each.map((x) => x / total); };
+    const frontier = (assets: [number, number][]) => {
+      const r = run('efficient-frontier', { assets: assets.map(([mu, vol], i) => ({ name: `A${i + 1}`, mu, vol })), corr: [{ a: 1, b: 2, rho: 0 }] });
+      const weights = r.charts![1] as BarChart;
+      const [line] = (r.charts![0] as ScatterChart).lines!;
+      return { points: line.points as [number, number][], at: (k: number) => weights.series.map((s) => s.values.at(k)!) };
+    };
+    const same = frontier([[7, 16], [7, 18], [7, 15]]);
+    expect(same.points).toHaveLength(1);
+    near(same.points[0][0], 1 / Math.sqrt(1 / 0.16 ** 2 + 1 / 0.18 ** 2 + 1 / 0.15 ** 2), 1e-9);
+    mix([16, 18, 15]).forEach((w, i) => near(same.at(0)[i], w, 1e-9));
+    // Two assets tie for the highest return: the top of the frontier mixes them.
+    const tied = frontier([[8, 16], [4, 5], [8, 12]]);
+    expect(tied.points).toHaveLength(41);
+    const [a, c] = mix([16, 12]);
+    [a, 0, c].forEach((w, i) => expect(Math.abs(tied.at(-1)[i] - w)).toBeLessThan(1e-9));
+    near(tied.points.at(-1)![0], 1 / Math.sqrt(1 / 0.16 ** 2 + 1 / 0.12 ** 2), 1e-9);
+  });
   it('Black-Litterman with no views returns the market portfolio', () => {
     const b = run('black-litterman', { views: [] });
     for (const row of b.tables![0].rows) near(row[4] as number, row[3] as number, 1e-9);
@@ -331,6 +351,8 @@ describe('banking and corporate finance', () => {
   it('IPO: a flat open is neither a pop nor a broken deal', () => {
     expect([12, 0, -12].map((pop) => run('ipo-pricing', { pop }).verdict!.tone)).toEqual(['warn', 'neutral', 'bad']);
     expect(run('ipo-pricing', { pop: 0 }).get('left')).toBe(0);
+    expect(run('ipo-pricing', { pop: 12, spread: 0 }).verdict!.text).not.toContain('fees');
+    expect(() => run('ipo-pricing', { existing: 4, secondary: 5 })).toThrow(/more shares than exist/);
   });
   it('LBO: with no debt, fees, or growth, IRR is the cash yield plus nothing', () => {
     const v = run('lbo-model', { ebitda: 100, revenue: 500, entry: 10, exit: 10, tl: 0, notes: 0, fees: 0, minCash: 0, roll: 0, g: 0, margin: 0, da: 0, capex: 0, nwc: 0, tax: 0, pool: 0, hold: 5 });
@@ -368,6 +390,9 @@ describe('banking and corporate finance', () => {
     expect(cell('dcf-valuation', { wacc: 5, g: 4.5 }, 2, 4)).toBeNull(); // 5% and 5%
     // 45% retained at 15% is exactly the 6.75% cost of equity.
     expect(run('pvgo', { ke: 6.75, roe: 15, payout: 55 }).metrics.find((x) => x.id === 'model')!.value).toBeNull();
+  });
+  it('a 100% tax rate is explained, not computed', () => {
+    for (const slug of ['modigliani-miller', 'raroc']) expect(() => run(slug, { tax: 100 })).toThrow(/100% tax rate/);
   });
   it('MM with taxes: value rises by T × D', () => { const x = run('modigliani-miller', { theory: 'tax', tax: 21, debt: 300 }); near(x.get('vl') - x.get('vu'), 63, 1e-9); });
   it('EVA discounted equals DCF value over capital', () => near(run('economic-value-added', { years: 1 }).get('mva'), run('economic-value-added').get('eva') / 1.09, 1e-12));
@@ -421,6 +446,10 @@ describe('US and Indian rules', () => {
     expect(r.get('diff')).toBeLessThan(1e-6 * r.get('roth'));
   });
   it('SSY: ₹50,000 a year from age 0 at 8.2% matures near ₹23.94 lakh', () => near(run('sukanya-samriddhi-yojana', { deposit: 50_000, rate: 8.2 }).get('mat'), 50_000 * ((1.082 ** 15 - 1) / 0.082) * 1.082 * 1.082 ** 6, 1e-10));
+  it('EPF: pension contributions stop at 58, and the whole employer share goes to EPF', () => {
+    const rows = run('employees-provident-fund', { wage: 60_000, raise: 0, age: 56, retire: 60 }).tables![0].rows as number[][];
+    [24_990, 24_990, 0, 0].forEach((pension, i) => { near(rows[i][4] + 1, pension + 1, 1e-12); near(rows[i][3], 60_000 * 0.12 * 12 - pension, 1e-12); });
+  });
   it('EPF: the pension takes 8.33% of the capped wage', () => { const rows = run('employees-provident-fund', { wage: 60_000 }).tables![0].rows as number[][]; near(rows[0][4], 25_000 * 0.0833 * 12, 1e-12); near(rows[0][3] + rows[0][4], 60_000 * 0.12 * 12, 1e-12); });
   it('TDS: crossing the yearly limit catches earlier payments; goods tax only the excess', () => {
     expect(run('tds-india', { kind: 'contractor', amount: 28_000, earlier: 60_000 }).get('tds')).toBe(0);

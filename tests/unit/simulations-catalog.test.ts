@@ -21,6 +21,8 @@ function problems(result: Result): string[] {
   const out: string[] = [];
   const metrics = [result.headline, ...result.metrics];
   for (const metric of metrics) if (bad(metric.value)) out.push(`metric ${metric.id} is NaN`);
+  // An undefined number is written as a lone dash, which does not read as text.
+  for (const text of [...metrics.flatMap((x) => [x.label, x.hint?.replace(/\(.*?\)/g, '')]), result.verdict?.title, result.verdict?.text, ...(result.warnings ?? [])]) if (text && /(^|\s)-(?=[\s,.%:)]|$)|NaN|Infinity/.test(text)) out.push(`text "${text}"`);
   if (new Set(metrics.map((x) => x.id)).size !== metrics.length) out.push('duplicate metric ids');
   for (const chart of result.charts ?? []) {
     const at = `chart "${chart.title}"`;
@@ -136,6 +138,22 @@ describe('every simulation', () => {
       }
     }
     expect(computed, 'at least a fifth of random inputs should compute').toBeGreaterThan(runs / 5);
+  });
+
+  it.each(SIMULATIONS.map((s) => s.slug))('%s: each number at its limits and at zero gives a clean result or a clear message', (slug) => {
+    const d = definitions.get(slug)!;
+    const cap = (id: string, field: NumberField, x: number) => (d.heavy && ['paths', 'steps'].includes(id) ? Math.min(x, Math.max(field.min, 300)) : x);
+    const numbers = Object.entries(d.inputs).filter((entry): entry is [string, NumberField] => entry[1].kind === 'number');
+    const base = { ...defaultsOf(d.inputs), ...Object.fromEntries(numbers.map(([id, field]) => [id, cap(id, field, field.default)])) };
+    const wrong: string[] = [];
+    for (const [id, field] of numbers) for (const x of new Set([field.min, field.max, ...(field.min <= 0 && field.max >= 0 ? [0] : [])].map((y) => cap(id, field, y)))) {
+      try {
+        wrong.push(...problems(d.compute({ ...base, [id]: x })).map((problem) => `${id} = ${x}: ${problem}`));
+      } catch (error) {
+        if (!(error instanceof InputError)) wrong.push(`${id} = ${x}: threw ${error}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 
   it.each(['beta-capm', 'risk-adjusted-returns', 'efficient-frontier', 'multiple-regression', 'var-expected-shortfall', 'garch-volatility', 'pairs-trading'])('%s: flat and identical pasted series give a clean result or a clear message', (slug) => {

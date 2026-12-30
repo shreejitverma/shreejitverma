@@ -142,10 +142,21 @@ export const portfolio = [
       const normalize = (w: number[]) => { const t = w.reduce((a, b) => a + b, 0); return Math.abs(t) < 1e-12 ? null : w.map((x) => x / t); };
       const minVar = best((w) => -risk(w), (s) => normalize(matVec(s.inverse, s.ids.map(() => 1))))!;
       const tangency = Math.max(...mu) > rf ? best((w) => (dot(w, mu) - rf) / risk(w), (s) => { const raw = matVec(s.inverse, s.ids.map((i) => mu[i] - rf)); return raw.reduce((a, b) => a + b, 0) > 0 ? normalize(raw) : null; }) : null;
-      const target = (goal: number) => best((w) => -risk(w), (s) => { if (s.ids.length === 1) return Math.abs(mu[s.ids[0]] - goal) < 1e-10 ? [1] : null; const m0 = s.ids.map((i) => mu[i]); const one = s.ids.map(() => 1); const [im, i1] = [matVec(s.inverse, m0), matVec(s.inverse, one)]; const [A, B, C] = [dot(one, i1), dot(one, im), dot(m0, im)]; const D = A * C - B * B; if (Math.abs(D) < 1e-14) return null; return s.ids.map((_, k) => ((C - B * goal) * i1[k] + (A * goal - B) * im[k]) / D); });
+      const target = (goal: number) => best((w) => -risk(w), (s) => {
+        const gap = s.ids.map((i) => mu[i] - goal);
+        const [low, high] = [Math.min(...gap), Math.max(...gap)];
+        if (low > 1e-10 || high < -1e-10) return null;
+        const one = s.ids.map(() => 1);
+        const i1 = matVec(s.inverse, one);
+        // With one return among them, the goal leaves only risk to minimize.
+        if (high - low < 1e-9) return normalize(i1);
+        const im = matVec(s.inverse, gap);
+        const [A, B, C] = [dot(one, i1), dot(one, im), dot(gap, im)];
+        return s.ids.map((_, k) => (C * i1[k] - B * im[k]) / (A * C - B * B));
+      });
       const from = dot(minVar, mu);
       const top = Math.max(...mu);
-      const frontier = linspace(from, top, 41).flatMap((g) => { const w = target(g); return w ? [{ g, w, s: risk(w) }] : []; });
+      const frontier = (top - from > 1e-9 ? linspace(from, top, 41) : [from]).flatMap((g) => { const w = target(g); return w ? [{ g, w, s: risk(w) }] : []; });
       const uniform = normalSampler(v.seed);
       const cloud = range(1, 1500).map((): [number, number] => { const e = range(1, size).map(() => uniform() ** 2 + uniform() ** 2); const t = e.reduce((a, b) => a + b, 0); const w = e.map((x) => x / t); return [risk(w), dot(w, mu)]; });
       const equal = Array<number>(size).fill(1 / size);
@@ -257,6 +268,7 @@ export const portfolio = [
     inputs: { loan: money('Loan amount', 10_000_000, { min: 1 }), rate: pct('Loan rate', 7.2, { step: 0.1 }), fees: pct('Fees', 0.4, { step: 0.05, help: 'Annualized, as a share of the loan.' }), fund: pct('Cost of funds', 4.6, { step: 0.1 }), opex: pct('Operating cost', 0.8, { step: 0.05 }), pd: pct('Probability of default', 1.2, { step: 0.1 }), lgd: pct('Loss given default', 45), capital: pct('Economic capital', 9, { min: 0.01, step: 0.5, help: 'As a share of the loan, for unexpected loss.' }), ec: pct('Return earned on that capital', 4.2, { step: 0.1 }), tax: pct('Tax rate', 25), hurdle: pct('Hurdle rate', 12, { step: 0.5 }) },
     presets: [{ name: 'Thin-spread large corporate', values: { rate: 5.4, pd: 0.15, capital: 4 } }, { name: 'Leveraged loan', values: { rate: 9.8, pd: 4, lgd: 40, capital: 16 } }],
     compute: (v) => {
+      if (v.tax >= 100) throw new InputError('At a 100% tax rate no loan rate earns a return. Lower the tax rate.', 'tax');
       const L = v.loan / 100;
       const run = (rate: number) => { const el = (v.pd * v.lgd) / 100; const pre = L * (rate + v.fees - v.fund - v.opex - el + (v.capital * v.ec) / 100); const after = pre * (1 - (pre > 0 ? v.tax / 100 : 0)); return { el: L * el, pre, after, raroc: after / (L * v.capital) }; };
       const x = run(v.rate);
