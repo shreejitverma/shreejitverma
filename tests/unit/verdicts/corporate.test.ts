@@ -265,6 +265,11 @@ describe('net-cash-flow', () => {
 });
 
 describe('inventory-valuation', () => {
+  it('the whole stock can be sold', () => {
+    const lots = [{ date: '2026-01-05', units: 0.1, cost: 30 }, { date: '2026-02-10', units: 0.7, cost: 40 }];
+    expect(run('inventory-valuation', { lots, sold: 0.8 }).headline.value).toBeCloseTo(0.1 * 30 + 0.7 * 40, 12);
+    expect(() => run('inventory-valuation', { lots, sold: 0.9 })).toThrow('Only 0.8 units were purchased.');
+  });
   it('says that LIFO raises tax when costs fall', () => {
     const lots = [42, 38, 34].map((cost, i) => ({ date: `2026-0${i + 1}-05`, units: 1500, cost }));
     // FIFO sells 1500 at 42, 1500 at 38, and 1200 at 34; LIFO the reverse. The gap is 300 × 8 = 2,400, taxed at 25%.

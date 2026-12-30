@@ -82,6 +82,11 @@ it('employees-provident-fund: a non-member gets the whole employer share and no 
 });
 
 describe('elss-tax-saver', () => {
+  it('deposits that exactly fill the limit qualify in full', () => {
+    // 12 x 503.70 is 6,044.40, and 150,000 less 143,955.60 leaves the same.
+    expect(run('elss-tax-saver', { amount: 503.7, used: 143_955.6 }).warnings).toEqual([]);
+    expect(run('elss-tax-saver', { amount: 503.8, used: 143_955.6 }).warnings).toEqual(['Only 6,044.4 a year qualifies for the deduction.']);
+  });
   it('adds the 4% cess to the tax on the gain', () => {
     // 10 lakh at 10% for 3 years, with no tax-free amount.
     const r = run('elss-tax-saver', { mode: 'once', amount: 1_000_000, t: 3, ret: 10, free: 0 });

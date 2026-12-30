@@ -458,7 +458,7 @@ export const corporate = [
       const lots = [...v.lots].sort((a, b) => a.date.localeCompare(b.date));
       const units = lots.reduce((t, l) => t + l.units, 0);
       const total = lots.reduce((t, l) => t + l.units * l.cost, 0);
-      if (v.sold > units) throw new InputError(`Only ${n(units)} units were purchased.`, 'sold');
+      if (above(v.sold, units)) throw new InputError(`Only ${n(units)} units were purchased.`, 'sold');
       if (units === 0) throw new InputError('Enter at least one purchase.', 'lots');
       const consume = (order: typeof lots) => { let left = v.sold; return order.map((l) => { const used = Math.min(left, l.units); left -= used; return { ...l, used, cost$: used * l.cost }; }); };
       const fifoLots = consume(lots);

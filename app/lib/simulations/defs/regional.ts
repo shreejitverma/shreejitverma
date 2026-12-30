@@ -301,7 +301,7 @@ export const regional = [
         metrics: [m('final', 'Value before tax', final, 'money0'), m('paid', 'Total invested', paid, 'money0'), m('tax', 'Tax on the gain', tax, 'money0', 'If sold all at once, with 4% cess'), m('saved', v.mode === 'once' ? 'Tax saved in the first year' : 'Tax saved each year', saved, 'money0', 'With 4% cess'), m('all', 'Tax saved in total', saved * years, 'money0'), m('irr', 'Return including the tax saving', xirr(flows), 'pct'), m('first', 'First units unlock', addMonths(v.start, 36), 'num'), m('last', 'Last units unlock', addMonths(last, 36), 'num')],
         ...(v.regime === 'new' ? { verdict: { tone: 'warn' as const, title: 'No deduction in the new regime', text: 'Without it, a plain index fund does the same job with no lock-in.' } } : {}),
         charts: [{ type: 'line', title: 'Invested against value', x: { label: 'Years', format: 'num' }, y: { label: 'Amount', format: 'money0', zero: true }, series: [{ name: 'Value', points: range(0, Math.round(v.t)).map((y) => [y, value(y * 12)]) }, { name: 'Invested', points: range(0, Math.round(v.t)).map((y) => [y, v.amount * Math.min(count, v.mode === 'once' ? 1 : v.mode === 'monthly' ? Math.max(1, y * 12) : Math.max(1, y))]) }] }],
-        warnings: v.regime === 'old' && yearly > room ? [`Only ${n(room)} a year qualifies for the deduction.`] : [],
+        warnings: v.regime === 'old' && above(yearly, room) ? [`Only ${n(room)} a year qualifies for the deduction.`] : [],
       };
     },
     formulas: [{ name: 'Tax saved', expr: 'min(invested, ₹1.5 lakh) × slab × 1.04' }],

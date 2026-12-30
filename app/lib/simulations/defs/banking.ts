@@ -52,7 +52,7 @@ export const banking = [
     presets: [{ name: 'Mature business, exit multiple', values: { g1: 5, gN: 3, m1: 22, mN: 22, tv: 'multiple', exit: 9 } }, { name: 'High growth', values: { g1: 32, gN: 8, m1: 8, mN: 30, wacc: 11, n: 10 } }],
     compute: (v) => {
       const lerp = (a: number, b: number, t: number) => (a + ((b - a) * (t - 1)) / (v.n - 1)) / 100;
-      const forecast = (bump = 0) => { let rev = v.revenue; return range(1, v.n).map((t) => { const before = rev; const g = lerp(v.g1, v.gN, t) + bump; rev *= 1 + g; const ebitda = rev * lerp(v.m1, v.mN, t); const da = (rev * v.da) / 100; const ebit = ebitda - da - (rev * v.sbc) / 100; const taxes = Math.max(0, (ebit * v.tax) / 100); const capex = (rev * v.capex) / 100; const dn = ((rev - before) * v.nwc) / 100; return { t, g, rev, ebitda, ebit, taxes, da, capex, dn, fcf: ebit - taxes + da - capex - dn }; }); };
+      const forecast = (bump = 0) => { let rev = v.revenue; return range(1, v.n).map((t) => { const before = rev; const g = lerp(v.g1, v.gN, t) + bump; rev *= 1 + g; const margin = lerp(v.m1, v.mN, t); const ebitda = near(margin, 0) ? 0 : rev * margin; const da = (rev * v.da) / 100; const ebit = ebitda - da - (rev * v.sbc) / 100; const taxes = Math.max(0, (ebit * v.tax) / 100); const capex = (rev * v.capex) / 100; const dn = ((rev - before) * v.nwc) / 100; return { t, g, rev, ebitda, ebit, taxes, da, capex, dn, fcf: ebit - taxes + da - capex - dn }; }); };
       const value = (rows: ReturnType<typeof forecast>, wacc: number, tvInput: number) => {
         const last = rows.at(-1)!;
         const shift = v.mid ? 0.5 : 0;

@@ -16,6 +16,11 @@ function run(slug: string, input: Record<string, unknown> = {}) {
 }
 
 describe('exact ties', () => {
+  it('a final margin of zero gives no exit multiple', () => {
+    const r = run('dcf-valuation', { m1: 0.7, mN: 0, n: 7 });
+    expect(r.metric('im').value).toBeNull();
+    expect(r.tables!.find((x) => x.title === 'Forecast')!.rows.at(-1)![3]).toBe(0);
+  });
   it('synergies worth exactly the premium are not worth less', () => {
     // 10% on 25 x 150 shares is 375; 50 of synergies after 25% tax at 10% is 375.
     const r = run('merger-model', { premium: 10, tPrice: 25, tShares: 150, syn: 50, phase: 100, tax: 25 });
