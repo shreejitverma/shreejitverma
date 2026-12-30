@@ -115,8 +115,8 @@ test.describe('Running a simulation', () => {
     await expect(price).toHaveValue('450,00');
     await expect(page.getByText('Home price: use a point for decimals')).toBeVisible();
     await expect(headline(page)).toHaveText(last);
-    await page.locator('input[type=range]').first().fill('500001');
-    await expect(price).toHaveValue('500,001');
+    await page.locator('input[type=range]').first().fill('500000');
+    await expect(price).toHaveValue('500,000');
     await expect(page.getByText('Home price: use a point for decimals')).toHaveCount(0);
   });
 

@@ -428,6 +428,22 @@ describe('US and Indian rules', () => {
     expect(run('tds-india', { kind: 'goods', amount: 60e5 }).get('tds')).toBe(1000);
     expect(run('tds-india', { kind: 'professional', amount: 80_000, pan: false }).get('rate')).toBe(0.2);
   });
+  it('TDS: a contractor bill that may be taxed already is not stated as certain', () => {
+    // 60,000 is over the 30,000 single-bill limit, so its 600 was deducted when
+    // it was paid. At 1% of 110,000 only 500 of the 1,100 is still due.
+    expect(run('tds-india', { kind: 'contractor', amount: 60_000 }).get('tds')).toBe(600);
+    const second = run('tds-india', { kind: 'contractor', amount: 50_000, earlier: 60_000 });
+    expect(second.warnings!.join(' ')).toMatch(/Subtract any tax you already deducted on an earlier bill above 30,000/);
+    expect(second.verdict!.text).toContain('assumes that none of them was');
+    // No earlier bill can be over 30,000 when they add up to 25,000, and
+    // professional fees have no single-bill limit.
+    for (const sure of [{ kind: 'contractor', amount: 90_000, earlier: 25_000 }, { kind: 'professional', amount: 40_000, earlier: 45_000 }]) {
+      const r = run('tds-india', sure);
+      expect(r.get('base')).toBe(sure.amount + sure.earlier);
+      expect(r.warnings).toEqual([]);
+      expect(r.verdict!.text).toContain('due now as well');
+    }
+  });
   it('TDS: a limit reserved for some payees does not cover the rest', () => {
     const tds = (input: Record<string, unknown>) => run('tds-india', input);
     const limit = (input: Record<string, unknown>) => tds(input).metrics.find((x) => x.id === 'limit')!.value;

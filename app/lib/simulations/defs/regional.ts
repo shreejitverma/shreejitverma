@@ -319,13 +319,16 @@ export const regional = [
       // too, unless the rule taxes only the excess.
       const base = !due ? 0 : rule.excess ? Math.min(v.amount, total - limit) : crossed && !wasDue ? total : v.amount;
       const tax = Math.round((base * rate) / 100);
+      // One total for earlier payments cannot show which bills were over the
+      // single-payment limit, and so taxed already.
+      const unsure = rule.single !== undefined && base > v.amount && v.earlier > rule.single;
       const per = { year: 'a year', month: 'a month', deal: 'per payment' }[rule.per];
       return {
         headline: m('tds', 'Tax to deduct', tax, 'money0'),
         metrics: [m('net', 'Pay the recipient', v.amount - tax, 'money0'), m('rate', 'Rate', due ? rate / 100 : 0, 'pct', v.pan ? undefined : 'Higher rate because no PAN was given'), m('base', 'Amount taxed', base, 'money0'), m('limit', 'Limit', limit === 0 ? 'None' : limit, 'money0', covered ? per + (rule.single ? `, or ${n(rule.single)} in one payment` : '') + (rule.only ? `, ${rule.only.label}` : '') : `The limit covers ${rule.only?.label}`), m('left', 'Room before the limit', Math.max(0, limit - total), 'money0'), m('sec', 'Section', v.kind === 'epf' ? '392(7)' : '393', 'num', `Section ${rule.old} in the 1961 Act`)],
-        verdict: due ? { tone: 'warn', title: 'Deduct tax', text: base > v.amount ? 'This payment crosses the yearly limit, so tax on the earlier payments is due now as well.' : 'Deposit it by the 7th of next month (30 April for March).' } : { tone: 'good', title: 'No deduction', text: 'The payment is within the limit.' },
+        verdict: due ? { tone: 'warn', title: 'Deduct tax', text: unsure ? 'This payment crosses the yearly limit, so earlier payments that were not taxed yet are taxed now as well. The amount shown assumes that none of them was.' : base > v.amount ? 'This payment crosses the yearly limit, so tax on the earlier payments is due now as well.' : 'Deposit it by the 7th of next month (30 April for March).' } : { tone: 'good', title: 'No deduction', text: 'The payment is within the limit.' },
         tables: [{ title: 'Rates and limits for residents, 2026-27', columns: [{ label: 'Payment' }, { label: 'Old section' }, { label: 'Individual' }, { label: 'Company' }, { label: 'Limit' }], rows: Object.values<TdsRule>(TDS).map((x) => [x.label, x.old, `${x.rate[0]}%`, `${x.rate[1]}%`, x.limit === 0 ? 'None' : `${new Intl.NumberFormat('en-IN').format(x.limit)} ${{ year: 'a year', month: 'a month', deal: 'per payment' }[x.per]}${x.only ? `, ${x.only.label}` : ''}`]), highlight: [Object.keys(TDS).indexOf(v.kind)] }],
-        warnings: tax > v.amount ? ['The tax due is larger than this payment because of earlier payments. Recover the rest from the recipient.'] : [],
+        warnings: [...(unsure ? [`Subtract any tax you already deducted on an earlier bill above ${n(rule.single!)}: a bill over that limit is taxed when it is paid.`] : []), ...(tax > v.amount ? ['The tax due is larger than this payment because of earlier payments. Recover the rest from the recipient.'] : [])],
       };
     },
     formulas: [{ name: 'Deduction', expr: 'Rate × (amount, or total for the year once the limit is crossed)' }],

@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CATEGORIES, SIMULATIONS, TRACKS, findSimulation, relatedSimulations, searchSimulations } from '@/app/lib/simulations/catalog';
 import { MODULES } from '@/app/lib/simulations/registry';
-import { defaultsOf, parseNumber, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
+import { defaultsOf, parseNumber, resolveValues, toParams, type Field, type NumberField } from '@/app/lib/simulations/fields';
 import { InputError, type AnyDefinition, type Result, type Values } from '@/app/lib/simulations/types';
 import { formatValue } from '@/app/lib/simulations/format';
+import { sliderSpan, sliderValue } from '@/app/lib/simulations/slider';
 import { mulberry32 } from '@/app/lib/simulations/math/random';
 import { chartData } from '@/app/simulations/components/Charts';
 import { show } from '@/app/simulations/components/Inputs';
@@ -171,6 +172,37 @@ describe('every simulation', () => {
       expect(back.errors).toEqual({});
       expect(back.values).toEqual(values);
     }
+  });
+});
+
+describe('sliders', () => {
+  // What a browser lets a range input take: min + k * step, up to max.
+  const stops = ({ min, max, step }: { min: number; max: number; step: number }) => Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, k) => min + k * step);
+  const reached = (field: NumberField) => { const span = sliderSpan(field, field.default); return stops(span).map((x) => sliderValue(field, x, span.step)); };
+
+  it('can return to the default of every number input, and never leave its limits', () => {
+    const wrong: string[] = [];
+    for (const d of definitions.values()) for (const [id, field] of Object.entries(d.inputs)) {
+      if (field.kind !== 'number') continue;
+      const values = reached(field);
+      if (!values.includes(field.default)) wrong.push(`${d.slug}.${id}: cannot reach ${field.default}`);
+      if (values.some((x) => x < field.min || x > field.max || (field.integer && !Number.isInteger(x)))) wrong.push(`${d.slug}.${id}: leaves its limits`);
+      if (values.length < 2 || values.some((x, i) => i > 0 && x <= values[i - 1])) wrong.push(`${d.slug}.${id}: stops do not increase`);
+    }
+    expect(wrong).toEqual([]);
+  });
+  it('stops at round values, and at the limit itself at the end', () => {
+    const spot = reached(definitions.get('black-scholes')!.inputs.s as NumberField); // 100, at least 0.01
+    expect(spot.slice(0, 3)).toEqual([0.01, 1, 2]);
+    expect(spot.slice(99, 102)).toEqual([99, 100, 101]);
+    const price = reached(definitions.get('mortgage')!.inputs.price as NumberField);
+    expect(price[0]).toBe(1);
+    expect(price.slice(1).every((x) => x % 1000 === 0)).toBe(true);
+  });
+  it('stretches to a typed value beyond the usual span', () => {
+    const spot = definitions.get('black-scholes')!.inputs.s as NumberField;
+    expect(sliderSpan(spot, 5000).max).toBeGreaterThanOrEqual(5000);
+    expect(sliderSpan(spot, 5000).step).toBe(sliderSpan(spot, 100).step);
   });
 });
 

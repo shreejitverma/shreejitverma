@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { CURRENCIES, type Currency } from '@/app/lib/simulations/format';
 import { checkCell, parseNumber, type ChoiceField, type CsvField, type Field, type NumberField, type RowValue, type RowsField } from '@/app/lib/simulations/fields';
+import { sliderSpan, sliderValue, tidy } from '@/app/lib/simulations/slider';
 import type { Value } from '@/app/lib/simulations/types';
 
 export const control = 'w-full rounded-lg border border-border bg-background text-sm text-foreground outline-none transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30';
@@ -12,7 +13,6 @@ export const control = 'w-full rounded-lg border border-border bg-background tex
 const symbol = (currency: Currency) => new Intl.NumberFormat(CURRENCIES[currency].locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '';
 const SUFFIX: Partial<Record<NumberField['unit'], string>> = { percent: '%', years: 'years', months: 'months', days: 'days', x: 'x', bps: 'bp', shares: 'shares' };
 
-const tidy = (x: number) => Number(x.toPrecision(12));
 export const show = (x: number) => (Math.abs(x) >= 1e15 ? String(x) : tidy(x).toLocaleString('en-US', { maximumFractionDigits: 20 }));
 
 // The one text box for numbers. It shows 450,000 at rest and 450000 while
@@ -47,17 +47,6 @@ export function NumberBox({ text, number, onText, onKeyDown, ...props }: { text?
   );
 }
 
-// A slider span that suits the value: the full range when it is short, else
-// zero to three times the default.
-function sliderSpan(field: NumberField, value: number): [number, number, number] {
-  const size = Math.max(Math.abs(field.default), field.step * 10);
-  const short = field.max - field.min <= size * 12;
-  const lo = short ? field.min : Math.max(field.min, field.default < 0 ? field.default * 3 : 0);
-  const hi = short ? field.max : Math.min(field.max, size * 3);
-  const step = field.integer ? 1 : 10 ** Math.floor(Math.log10(Math.max(hi - lo, 1e-9) / 100));
-  return [Math.min(lo, value), Math.max(hi, value), field.integer ? Math.max(1, Math.round((hi - lo) / 400)) : step];
-}
-
 interface ControlProps<F> { id: string; field: F; value: Value; text?: string; error?: string; currency: Currency; onChange: (raw: unknown) => void }
 
 function Shell({ id, label, help, error, children }: { id: string; label: string; help?: string; error?: string; children: React.ReactNode }) {
@@ -73,7 +62,7 @@ const described = (id: string, help?: string, error?: string) => (error ? `${id}
 
 function NumberControl({ id, field, value, text, error, currency, onChange }: ControlProps<NumberField>) {
   const now = value as number;
-  const [lo, hi, step] = sliderSpan(field, now);
+  const span = sliderSpan(field, now);
   const nudge = (event: KeyboardEvent<HTMLInputElement>) => {
     const sign = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
     if (!sign) return;
@@ -95,7 +84,7 @@ function NumberControl({ id, field, value, text, error, currency, onChange }: Co
         {suffix && <span className='pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground' aria-hidden='true'>{suffix}</span>}
       </div>
       {/* The text box is the accessible control; the slider is a pointer shortcut for it. */}
-      <input type='range' tabIndex={-1} aria-hidden='true' min={lo} max={hi} step={step} value={now} onChange={(e) => onChange(String(tidy(Number(e.target.value))))} className='mt-2 block h-4 w-full cursor-pointer accent-primary' />
+      <input type='range' tabIndex={-1} aria-hidden='true' {...span} value={now} onChange={(e) => onChange(String(sliderValue(field, Number(e.target.value), span.step)))} className='mt-2 block h-4 w-full cursor-pointer accent-primary' />
     </Shell>
   );
 }
