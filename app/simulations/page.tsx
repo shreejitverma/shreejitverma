@@ -56,13 +56,9 @@ export default function Simulations() {
 
         <Explorer />
 
-        <p className='my-14 max-w-3xl text-sm leading-relaxed text-muted-foreground'>
-          The starting list of topics was inspired by the{' '}
-          <a href='https://simulations.aswinibajajclasses.com/' target='_blank' rel='noopener noreferrer' className='text-primary underline underline-offset-2'>Aswini Bajaj Classes simulations</a>.
-          The models, code, and text here were written independently, and the set extends into investment banking,
-          derivatives, credit, and trading. For learning and analysis, not advice.
-        </p>
-        <AuthorPanel closing='These simulations are the working models behind that kind of job, built so you can take them apart.' />
+        <div className='mt-14'>
+          <AuthorPanel closing='These simulations are the working models behind that kind of job, built so you can take them apart.' />
+        </div>
       </main>
       <SiteFooter />
     </>
