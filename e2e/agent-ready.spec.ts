@@ -315,7 +315,7 @@ test.describe('WebMCP', () => {
     // registered by the load event (not after hydration).
     await page.goto('/', { waitUntil: 'load' });
     expect(await page.evaluate(() => Object.keys((window as unknown as { __webmcpTools: object }).__webmcpTools).sort()))
-      .toEqual(['get_resume', 'list_pages', 'open_page', 'read_page', 'search_profile']);
+      .toEqual(['get_resume', 'list_pages', 'list_simulations', 'open_page', 'read_page', 'run_simulation', 'search_profile']);
     const markdown = await page.evaluate(async () => {
       const tools = (window as unknown as { __webmcpTools: Record<string, { execute: (input: object) => Promise<{ markdown: string }> }> }).__webmcpTools;
       return (await tools.read_page.execute({ path: '/work/trishul' })).markdown;

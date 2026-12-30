@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { markdownPath, SITE_PAGES } from "./app/lib/agent/pages";
+import { SIMULATIONS_PATH } from "./app/lib/simulations/catalog";
 import { INTEGRATION_KEYS, readIntegrations, type IntegrationKey } from "./app/lib/integrations";
 
 // Optional integrations (giscus, newsletter, webmention). Validated here so a
@@ -17,6 +18,9 @@ readIntegrations(INTEGRATION_ENV);
 // Markdown for Agents uses; `has` values are anchored regexes in Next.js.
 const ACCEPTS_MARKDOWN = [{ type: 'header' as const, key: 'accept', value: '.*[Tt]ext/[Mm]arkdown.*' }];
 const markdownRoute = (path: string) => (path === '/' ? '/md' : `/md${path}`);
+// One pattern for the hundred simulation pages, so requests are not matched
+// against a rule per page. An unknown slug gets the Markdown route's 404.
+const SIMULATION_ROUTE = `${SIMULATIONS_PATH}/:slug([a-z0-9-]+)`;
 
 // Discovery links on every page (RFC 8288), so an agent that fetches any
 // page finds the catalogs, the MCP server, llms.txt, and the Markdown twin.
@@ -67,10 +71,14 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return {
-      beforeFiles: SITE_PAGES.flatMap((page) => [
-        { source: page.path, has: ACCEPTS_MARKDOWN, destination: markdownRoute(page.path) },
-        { source: markdownPath(page.path), destination: markdownRoute(page.path) },
-      ]),
+      beforeFiles: [
+        ...SITE_PAGES.flatMap((page) => [
+          { source: page.path, has: ACCEPTS_MARKDOWN, destination: markdownRoute(page.path) },
+          { source: markdownPath(page.path), destination: markdownRoute(page.path) },
+        ]),
+        { source: SIMULATION_ROUTE, has: ACCEPTS_MARKDOWN, destination: markdownRoute(`${SIMULATIONS_PATH}/:slug`) },
+        { source: `${SIMULATION_ROUTE}.md`, destination: markdownRoute(`${SIMULATIONS_PATH}/:slug`) },
+      ],
       afterFiles: [],
       fallback: [],
     };
@@ -89,7 +97,11 @@ const nextConfig: NextConfig = {
     // (rel="canonical" back to the page), which this would replace. No Vary
     // here: a config-level Vary replaces the Vary Next.js sets on RSC
     // responses (rsc, next-router-state-tree, ...).
-    return [...authPages, ...SITE_PAGES.map((page) => ({
+    return [...authPages,
+      // The Markdown twin is linked from each simulation's <head>; a pattern
+      // rule cannot name it in the header on every runtime.
+      { source: SIMULATION_ROUTE, missing: ACCEPTS_MARKDOWN, headers: [{ key: 'Link', value: DISCOVERY_LINKS.join(', ') }] },
+      ...SITE_PAGES.map((page) => ({
       source: page.path,
       missing: ACCEPTS_MARKDOWN,
       headers: [

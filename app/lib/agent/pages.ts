@@ -1,9 +1,11 @@
 // Every indexable HTML page on the site. The sitemap, llms.txt, the Markdown
 // endpoint's allowlist, and the agent tools all read from here, so a page
-// added to this list becomes discoverable everywhere at once.
+// added to this list becomes discoverable everywhere at once. The individual
+// simulations are in SIMULATION_PAGES, below.
 
 import type { MetadataRoute } from 'next';
 import { KNOWLEDGE_BASES, OPEN_SOURCE_PATH, kbPath } from '../open-source';
+import { SIMULATIONS, SIMULATIONS_PATH, simulationPath } from '../simulations/catalog';
 import { ARTICLES, articleUrl } from '../writing';
 
 export interface SitePage {
@@ -69,6 +71,13 @@ export const SITE_PAGES: SitePage[] = [
     ...(article.updated ? { updated: article.updated } : {}),
   })),
   {
+    path: SIMULATIONS_PATH,
+    title: 'Finance simulations',
+    summary: `${SIMULATIONS.length} interactive models that run in the browser: options, rates, credit, investment banking, portfolio risk, trading, corporate finance, statistics, loans, and personal finance`,
+    changeFrequency: 'monthly',
+    priority: 0.85,
+  },
+  {
     path: '/value-investing',
     title: 'Value Intelligence Platform',
     summary: 'Reproducible value-investing screen with a deterministic multi-factor scoring engine',
@@ -84,8 +93,20 @@ export const SITE_PAGES: SitePage[] = [
   },
 ];
 
+// One page per simulation. Kept apart from SITE_PAGES because that list is
+// inlined into every page (WebMCP) and rendered whole for /llms-full.txt, and
+// a hundred tool pages would swamp both. They are in the sitemap and
+// llms.txt, and every one has a Markdown version.
+export const SIMULATION_PAGES: SitePage[] = SIMULATIONS.map((entry) => ({
+  path: simulationPath(entry.slug),
+  title: `${entry.title} simulator`,
+  summary: entry.summary,
+  changeFrequency: 'monthly',
+  priority: 0.7,
+}));
+
 export function findPage(path: string): SitePage | undefined {
-  return SITE_PAGES.find((page) => page.path === path);
+  return SITE_PAGES.find((page) => page.path === path) ?? SIMULATION_PAGES.find((page) => page.path === path);
 }
 
 // The `.md` twin of a page: `/` is served as `/index.md`, `/resume` as `/resume.md`.

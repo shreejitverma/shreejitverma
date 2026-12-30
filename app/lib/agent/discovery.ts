@@ -29,7 +29,7 @@ export function mcpServerCard() {
     description:
       `Read-only MCP server for the professional profile of ${HEADLINE.name}, ${HEADLINE.current}: ` +
       'experience, research, projects, skills, education, the full resume as JSON Resume, keyword search, ' +
-      'and every site page as Markdown. No authentication.',
+      'finance simulations it can run, and every site page as Markdown. No authentication.',
     websiteUrl: SITE_URL,
     repository: REPOSITORY,
     icons: [ICON],

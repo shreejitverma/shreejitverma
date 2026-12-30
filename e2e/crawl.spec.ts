@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SIMULATIONS } from '../app/lib/simulations/catalog';
 import { ARTICLES, PAGES, SITE, TARGETS_LOOPBACK, instant } from './helpers';
 
 // Crawl efficiency: honest sitemap dates, revalidation with 304s, and the
@@ -27,7 +28,7 @@ test.describe('Sitemap dates', () => {
     const articleDates = new Map(
       ARTICLES.map(({ path, published, updated }) => [`${SITE}${path}`, instant(updated ?? published).toISOString().slice(0, 10)]),
     );
-    const expectedLocations = [...PAGES.map(({ canonical }) => canonical), `${SITE}/Shreejit_Verma_Resume.pdf`].sort();
+    const expectedLocations = [...PAGES.map(({ canonical }) => canonical), ...SIMULATIONS.map(({ slug }) => `${SITE}/simulations/${slug}`), `${SITE}/Shreejit_Verma_Resume.pdf`].sort();
     expect(entries.map(({ loc }) => loc).sort()).toEqual(expectedLocations);
     for (const { loc, lastmod } of entries) {
       const published = articleDates.get(loc);

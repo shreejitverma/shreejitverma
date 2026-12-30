@@ -5,7 +5,7 @@ import { CONTACT, EDUCATION, EXPERIENCE, HEADLINE, SITE_URL, SUMMARY } from '../
 import { AGENT_PATHS, CONTENT_SIGNAL } from './constants';
 import { absoluteUrl } from './knowledge';
 import { renderPageMarkdown } from './markdown';
-import { markdownPath, SITE_PAGES } from './pages';
+import { markdownPath, SIMULATION_PAGES, SITE_PAGES } from './pages';
 import { KNOWLEDGE_BASES, kbPath, repoUrl } from '../open-source';
 
 export function llmsTxt(): string {
@@ -30,12 +30,19 @@ ${SITE_PAGES.map((page) => `- [${page.title}](${url(markdownPath(page.path))}): 
 
 ${KNOWLEDGE_BASES.map((kb) => `- [${kb.name}](${repoUrl(kb)}) (MIT, since ${kb.since}; [overview](${url(markdownPath(kbPath(kb)))})): ${kb.tagline} ${kb.stats.map((s) => `${s.value} ${s.label}`).join('; ')}.`).join('\n')}
 
+## Simulations
+
+Each one also runs as JSON: \`GET ${url(AGENT_PATHS.simulations)}/<slug>?<input>=<value>\`, with \`?describe\` listing the inputs.
+
+${SIMULATION_PAGES.map((page) => `- [${page.title}](${url(markdownPath(page.path))}): ${page.summary}`).join('\n')}
+
 ## Machine-readable
 
 - [Resume (JSON Resume)](${url(AGENT_PATHS.resumeJson)}): the full resume in the jsonresume.org schema
 - [Resume (PDF)](${url(CONTACT.resumePdf)}): downloadable resume
 - [Search API](${url(AGENT_PATHS.search)}?q=market%20making): keyword search with source URLs; described by [OpenAPI](${url(AGENT_PATHS.openapi)})
 - [Search for Agents](${url(AGENT_PATHS.agentSearch)}?q=market%20making): the same search, answered in Markdown
+- [Simulations API](${url(AGENT_PATHS.simulations)}): run any of the finance simulations; described by [OpenAPI](${url(AGENT_PATHS.openapi)})
 - [MCP server](${url(AGENT_PATHS.mcp)}): read-only streamable HTTP MCP server, no authentication ([Server Card](${url(AGENT_PATHS.mcpServerCard)}))
 - [A2A agent](${url(AGENT_PATHS.a2a)}): JSON-RPC agent for profile questions ([Agent Card](${url(AGENT_PATHS.a2aAgentCard)}))
 - [Agent Skills](${url(AGENT_PATHS.agentSkills)}): how an agent should use these endpoints
@@ -57,7 +64,8 @@ ${KNOWLEDGE_BASES.map((kb) => `- [${kb.name}](${repoUrl(kb)}) (MIT, since ${kb.s
 `;
 }
 
-// Every page's Markdown, in sitemap order, after the llms.txt overview.
+// Every SITE_PAGES page's Markdown, in sitemap order, after the llms.txt
+// overview. The simulations are linked from the overview, not rendered here.
 export async function llmsFullTxt(origin: string): Promise<string> {
   const pages = await Promise.all(SITE_PAGES.map((page) => renderPageMarkdown(page, origin)));
   return [llmsTxt(), ...pages].join('\n\n---\n\n');

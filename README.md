@@ -25,6 +25,7 @@ Expertise spans the full stack of modern quantitative finance: **FPGA-accelerate
 
 Over a decade of learning and notes, given back to the community: four free, MIT-licensed knowledge bases, maintained like production code.
 Overview and reading routes by role: [shreejitverma.com/open-source](https://www.shreejitverma.com/open-source).
+To see the mathematics move, open the [100 interactive finance simulations](https://www.shreejitverma.com/simulations): options, rates, credit, market making, LBO and DCF models, risk, and statistics.
 
 | | Repository | What it is |
 | :--- | :--- | :--- |
@@ -198,6 +199,7 @@ npm run cf:deploy    # build and deploy to production (CI does this on every pus
 
 The E2E suite (`e2e/`) covers every public page; `e2e/README.md` lists what each spec checks.
 Articles are hand-written pages under `app/writing/<slug>/` or Markdown files in `content/writing/<slug>.mdx`, the format Flywheel publishes; [docs/flywheel-content.md](docs/flywheel-content.md) has the frontmatter contract, the setup for giscus comments, the newsletter, and webmentions, and the reasoning behind each frontend decision.
+`/simulations` holds 100 interactive finance models built from one declarative format; [docs/simulations.md](docs/simulations.md) explains how to add one and which dated rules (tax brackets, contribution limits, scheme rates) need a yearly review.
 CI runs lint, typecheck, unit tests, and the full suite on `next start` for every pull request (`.github/workflows/e2e.yml`), plus its desktop project on a local Cloudflare Worker; `E2E_BASE_URL` points the suite at any running deployment, and the state-changing auth flows run only against loopback hosts.
 
 ### Hosting
@@ -236,24 +238,25 @@ Vault covers take precedence over the hotlinked covers from `enrich_books.py`, w
 ### Agent access
 
 The site is built to be read and used by AI agents, and scores Level 5 ("Agent-Native") on Cloudflare's [Agent Readiness scanner](https://isitagentready.com).
-Everything is public, read-only, and unauthenticated, and every surface answers from the same data as the pages (`app/lib/profile.ts`, `app/lib/open-source.ts`, `app/lib/writing.ts`, `app/lib/agent/pages.ts`).
+Everything is public, read-only, and unauthenticated, and every surface answers from the same data as the pages (`app/lib/profile.ts`, `app/lib/open-source.ts`, `app/lib/writing.ts`, `app/lib/simulations`, `app/lib/agent/pages.ts`).
 The code lives in `app/lib/agent/`; `e2e/agent-ready.spec.ts` covers each endpoint.
 
 | Surface | Where | Notes |
 | --- | --- | --- |
 | Markdown for agents | any page with `Accept: text/markdown`, or `/index.md`, `/resume.md`, ... | Converted from the page's own rendered `<main>`, so it never drifts from the HTML; sends `x-markdown-tokens` and `Content-Signal` |
-| `llms.txt`, `llms-full.txt` | `/llms.txt`, `/llms-full.txt` | Generated from the profile, open-source knowledge bases, and page list |
+| `llms.txt`, `llms-full.txt` | `/llms.txt`, `/llms-full.txt` | Generated from the profile, open-source knowledge bases, simulations, and page list |
 | Crawler policy | `/robots.txt` | Content Signals `search=yes, ai-input=yes, ai-train=yes` plus explicit AI search, user-triggered, and training crawler groups (`CONTENT_SIGNAL` in `app/lib/agent/constants.ts`) |
-| MCP server | `/mcp` (streamable HTTP, stateless) | Ten read-only tools: profile, experience, projects, open-source knowledge bases, education, skills, search, JSON Resume, page list, page as Markdown; Server Card at `/mcp/server-card` |
+| MCP server | `/mcp` (streamable HTTP, stateless) | Twelve read-only tools: profile, experience, projects, open-source knowledge bases, education, skills, search, JSON Resume, page list, page as Markdown, simulation list, run a simulation; Server Card at `/mcp/server-card` |
 | A2A agent | `/a2a` (JSON-RPC, protocol 1.0 and 0.3) | Deterministic retrieval, no LLM; Agent Card at `/.well-known/agent-card.json` |
-| WebMCP | inline `<head>` script | Registers five in-browser tools before `load` |
-| REST | `/resume.json` (JSON Resume), `/api/search?q=` | Described by `/openapi.json` |
+| WebMCP | inline `<head>` script | Registers seven in-browser tools before `load` |
+| REST | `/resume.json` (JSON Resume), `/api/search?q=`, `/api/simulations` and `/api/simulations/<slug>` | Described by `/openapi.json` |
 | Search for Agents | `/.well-known/search?q=` | The same search answered in Markdown ([Cloudflare's format](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/)), advertised by `agent:*` meta tags and the Markdown front matter |
 | Discovery | `/.well-known/api-catalog` (RFC 9727), `/.well-known/ai-catalog.json`, `/.well-known/agent-skills/index.json`, `/.well-known/did.json`, `/.well-known/poppy.json`, `Link` response headers | Catalogs point at each other and at every endpoint above |
 
 Markdown is fetched from this same deployment and converted per request (`app/lib/agent/markdown.ts`), so a Markdown response is marked `private`: the same URL serves HTML to browsers.
 On Workers that fetch goes through the `WORKER_SELF_REFERENCE` service binding, so it never passes the zone's bot rules, cache, or pay per crawl.
 Adding a page to `SITE_PAGES` in `app/lib/agent/pages.ts` adds it to the sitemap, `llms.txt`, the Markdown rewrites, and the agent tools at once.
+The simulations are listed separately (`SIMULATION_PAGES`, from `app/lib/simulations/catalog.ts`): they are in the sitemap and `llms.txt` and have Markdown versions, but stay out of `llms-full.txt` and the inline WebMCP page list.
 
 ### Agent authentication
 
