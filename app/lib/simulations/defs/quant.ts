@@ -1,4 +1,4 @@
-import { DATA_INPUTS, histogram } from './shared';
+import { DATA_INPUTS, histogram, near } from './shared';
 import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation, sampleData } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { formatValue, linspace, metric as m, n, p, range } from '../format';
@@ -11,7 +11,7 @@ export const quant = [
   define({
     slug: 'var-expected-shortfall',
     about: 'Measures market risk three ways (historical, normal, and Student t), scales it to Basel FRTB liquidity horizons, and backtests the VaR with the Kupiec test and the traffic-light rule.',
-    inputs: { ...DATA_INPUTS, column: int('Column', 2, { min: 1, max: 8, group: 'Data' }), position: money('Position value', 25_000_000), side: choice('Position', 'long', { long: 'Long', short: 'Short' }), varLevel: pct('VaR confidence', 99, { min: 80, max: 99.9, step: 0.5 }), esLevel: pct('Expected shortfall confidence', 97.5, { min: 80, max: 99.9, step: 0.5 }), horizon: choice('Liquidity horizon', '10', { 10: '10 days (large-cap equity, major FX)', 20: '20 days (small-cap equity, other FX)', 40: '40 days (investment-grade credit)', 60: '60 days (high-yield credit, small-cap equity vol)', 120: '120 days (structured credit)' }), window: int('Backtest window', 250, { min: 50, max: 1000 }) },
+    inputs: { ...DATA_INPUTS, column: int('Column', 2, { min: 1, max: 8, group: 'Data' }), position: money('Position value', 25_000_000), side: choice('Position', 'long', { long: 'Long', short: 'Short' }), varLevel: pct('VaR confidence', 99, { min: 80, max: 99.9, step: 0.5 }), esLevel: pct('Expected shortfall confidence', 97.5, { min: 80, max: 99.9, step: 0.5 }), horizon: choice('Liquidity horizon', '10', { 10: '10 days (large-cap equity, major FX)', 20: '20 days (small-cap equity, other FX)', 40: '40 days (investment-grade credit)', 60: '60 days (high-yield credit, small-cap equity vol)', 120: '120 days (credit volatility, other credit)' }), window: int('Backtest window', 250, { min: 50, max: 1000 }) },
     presets: [{ name: 'FRTB: 97.5% ES', values: { varLevel: 99, esLevel: 97.5, horizon: '10' } }, { name: 'Illiquid credit', values: { horizon: '60' } }],
     compute: (v) => {
       const data = loadData(v.csv, v.csvKind, 1);
@@ -21,7 +21,7 @@ export const quant = [
       if (r.length < 30) throw new InputError('Risk estimates need at least 30 returns.', 'csv');
       requireVariation(r, data.names[v.column - 1]);
       const [mu, sd] = [mean(r), stdev(r)];
-      const ratio = (es: number, limit: number) => (limit > 0 ? es / limit : null);
+      const ratio = (es: number, limit: number) => (limit * v.position > 0 ? es / limit : null);
       const sorted = [...r].sort((a, b) => a - b);
       const [a, e] = [1 - v.varLevel / 100, 1 - v.esLevel / 100];
       const kurt = mean(r.map((x) => ((x - mu) / sd) ** 4)) - 3;
@@ -46,11 +46,14 @@ export const quant = [
       const lr = hits === T ? Infinity : -2 * (like(a) - like(hits ? rate : 1e-300));
       const cumulative = binomialCdf(hits, T, a);
       const [tone, light]: [Tone, string] = cumulative < 0.95 ? ['good', 'Green zone'] : cumulative < 0.9999 ? ['warn', 'Amber zone'] : ['bad', 'Red zone'];
+      const kupiec = chi2Sf(lr, 1);
+      const rejected = kupiec < 0.05;
+      const finding = rejected ? `The Kupiec test rejects the normal VaR model: ${rate > a ? 'losses beat the VaR too often, so it understates risk.' : 'losses beat the VaR too rarely, so it overstates risk.'}` : `The normal VaR model is not rejected${tone === 'good' ? '' : ' by the Kupiec test'}.`;
       const bins = histogram(r, 40);
       return {
         headline: m('es', `Expected shortfall, ${n(v.esLevel)}%, ${v.horizon} days`, cash(hist.es) * H, 'money0', 'Historical, scaled by √time'),
-        metrics: [m('es1', 'Expected shortfall, 1 day', cash(hist.es), 'money0'), m('var1', `${n(v.varLevel)}% VaR, 1 day`, cash(hist.v), 'money0'), m('varH', `${n(v.varLevel)}% VaR, ${v.horizon} days`, cash(hist.v) * H, 'money0'), m('tail', 'Tail heaviness (excess kurtosis)', kurt, 'num2', 'Zero for a normal distribution'), m('hits', 'Backtest exceptions', hits, 'int', `${n(T * a, 1)} expected in ${T} days`), m('kupiec', 'Kupiec test p-value', chi2Sf(lr, 1), 'pct', 'Below 5% rejects the model')],
-        verdict: { tone, title: light, text: `${hits} exceptions in ${T} days against ${n(T * a, 1)} expected. ${tone === 'good' ? 'The normal VaR model is not rejected.' : 'The model understates risk, and a regulator would raise the capital multiplier.'}` },
+        metrics: [m('es1', 'Expected shortfall, 1 day', cash(hist.es), 'money0'), m('var1', `${n(v.varLevel)}% VaR, 1 day`, cash(hist.v), 'money0'), m('varH', `${n(v.varLevel)}% VaR, ${v.horizon} days`, cash(hist.v) * H, 'money0'), m('tail', 'Tail heaviness (excess kurtosis)', kurt, 'num2', 'Zero for a normal distribution'), m('hits', 'Backtest exceptions', hits, 'int', `${n(T * a, 1)} expected in ${T} days`), m('kupiec', 'Kupiec test p-value', kupiec, 'pct', 'Below 5% rejects the model')],
+        verdict: { tone: rejected && tone === 'good' ? 'warn' : tone, title: rejected && tone === 'good' ? `${light}, but the model is rejected` : light, text: `${hits} ${hits === 1 ? 'exception' : 'exceptions'} in ${T} days against ${n(T * a, 1)} expected. ${finding}${tone === 'good' ? '' : ' Under the Basel rule, 99% VaR over 250 days, this zone raises the capital multiplier.'}` },
         charts: [{ type: 'bar', title: 'Distribution of daily returns', x: { label: 'Daily return' }, y: { label: 'Days', format: 'int' }, categories: bins.centers.map((c) => p(c, 1)), series: [{ name: 'Days', values: bins.counts }] }, { type: 'line', title: 'Backtest: daily loss against the VaR forecast', x: { label: 'Day', format: 'int' }, y: { label: 'Loss', format: 'pct' }, series: [{ name: 'Daily loss', points: series.map((x) => [x.i, x.loss]) }, { name: 'VaR forecast', points: series.map((x) => [x.i, x.limit]) }] }],
         tables: [{ title: 'Methods compared, one day', columns: [{ label: 'Method' }, { label: `VaR ${n(v.varLevel)}%`, format: 'money0' }, { label: `ES ${n(v.esLevel)}%`, format: 'money0' }, { label: 'ES / VaR', format: 'num2' }], rows: [['Historical simulation', cash(hist.v), cash(hist.es), ratio(hist.es, hist.v)], ['Normal', cash(norm.v), cash(norm.es), ratio(norm.es, norm.v)], [`Student t, ${n(df, 1)} df`, cash(stud.v), cash(stud.es), ratio(stud.es, stud.v)]] }],
         warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(sorted.length * e < 10 ? [`Only ${count} observations fall in the ES tail, so the historical estimate is noisy.`] : [])],
@@ -148,11 +151,11 @@ export const quant = [
       const raw = matVec(inverse, post).map((x) => x / v.delta);
       const sumRaw = raw.reduce((a, b) => a + b, 0);
       const risk = (x: number[]) => Math.sqrt(dot(x, matVec(S, x)));
-      const shift = raw.reduce((t, x, i) => t + Math.abs(x - w[i]), 0) / 2;
+      const shift = (raw.reduce((t, x, i) => t + Math.abs(x - w[i]), 0) + Math.abs(1 - sumRaw)) / 2;
       const names = v.assets.map((a) => a.name);
       return {
         headline: m('sharpe', 'Expected Sharpe ratio after views', dot(raw, post) / risk(raw), 'num2'),
-        metrics: [m('s0', 'Market portfolio Sharpe', dot(w, prior) / risk(w), 'num2'), m('ret', 'Expected return', dot(raw, post) + v.rf / 100, 'pct'), m('vol', 'Volatility', risk(raw), 'pct'), m('cash', 'Cash (negative = borrowed)', 1 - sumRaw, 'pct'), m('active', 'Active share against the market', shift, 'pct'), m('te', 'Tracking error', risk(raw.map((x, i) => x - w[i])), 'pct')],
+        metrics: [m('s0', 'Market portfolio Sharpe', dot(w, prior) / risk(w), 'num2'), m('ret', 'Expected return', dot(raw, post) + v.rf / 100, 'pct'), m('vol', 'Volatility', risk(raw), 'pct'), m('cash', 'Cash (negative = borrowed)', 1 - sumRaw, 'pct'), m('active', 'Active share against the market', shift, 'pct', 'Counts cash as a position'), m('te', 'Tracking error', risk(raw.map((x, i) => x - w[i])), 'pct')],
         charts: [{ type: 'bar', title: 'Expected excess returns', x: { label: 'Asset' }, y: { label: 'Excess return', format: 'pct' }, categories: names, series: [{ name: 'Implied by the market', values: prior }, { name: 'After your views', values: post }] }, { type: 'bar', title: 'Weights', x: { label: 'Asset' }, y: { label: 'Weight', format: 'pct' }, categories: names, series: [{ name: 'Market', values: w }, { name: 'Black-Litterman', values: raw }] }],
         tables: [{ title: 'Detail', columns: [{ label: 'Asset' }, { label: 'Implied excess return', format: 'pct' }, { label: 'After views', format: 'pct' }, { label: 'Market weight', format: 'pct' }, { label: 'New weight', format: 'pct' }, { label: 'Change', format: 'pct' }], rows: names.map((name, i) => [name, prior[i], post[i], w[i], raw[i], raw[i] - w[i]]) }],
       };
@@ -232,21 +235,26 @@ export const quant = [
       const bet = v.mode === 'bet';
       const [q, b, l] = [v.prob / 100, v.odds, v.loss / 100];
       const [mu, s] = [v.mu / 100, v.sigma / 100];
-      const full = bet ? Math.max(0, q / l - (1 - q) / b) : Math.max(0, mu / (s * s));
-      const edge = bet ? q * b - (1 - q) * l : mu;
-      const growth = (f: number) => (bet ? (1 - f * l <= 0 ? -Infinity : q * Math.log(1 + f * b) + (1 - q) * Math.log(1 - f * l)) : f * mu - (f * f * s * s) / 2);
+      const edge = !bet ? mu : near(q * b, (1 - q) * l) ? 0 : q * b - (1 - q) * l;
+      const full = edge <= 0 ? 0 : bet ? q / l - (1 - q) / b : mu / (s * s);
+      const growth = (f: number) => (bet ? (1 - f * l <= 0 ? -Infinity : q * Math.log1p(f * b) + (1 - q) * Math.log1p(-f * l)) : f * mu - (f * f * s * s) / 2);
       const used = (full * v.fraction) / 100;
       const g = growth(used);
       const draw = normalSampler(v.seed);
       const levels = [...new Set([0.5, 1, 2, v.fraction / 100])].slice(0, 4);
       const shocks = range(1, v.rounds).map(() => draw());
       const wealth = (f: number): [number, number][] => { let x = 0; return [[0, 1], ...shocks.map((z, i): [number, number] => { if (bet) { const change = normCdf(z) < q ? 1 + f * b : 1 - f * l; x = change <= 0 ? -Infinity : x + Math.log(change); } else x += f * mu - (f * f * s * s) / 2 + f * s * z; return [i + 1, Math.exp(x)]; })]; };
-      const half = v.fraction > 0 && v.fraction < 200 ? 0.5 ** (200 / v.fraction - 1) : null;
+      const share = full > 0 ? g / growth(full) : null; // of the maximum growth; -Infinity when one loss takes everything
+      const flat = share !== null && Math.abs(share) < 1e-9;
+      const grows = share !== null && share > 0 && !flat;
+      // Without growth, wealth halves sooner or later. The formula holds below
+      // twice Kelly, where a continuous investment stops growing; a bet may go on.
+      const half = share === null ? null : used > 0 && !grows ? 1 : v.fraction < 200 ? 0.5 ** (200 / v.fraction - 1) : null;
       const grid = linspace(0, bet ? Math.min(0.999 / l, Math.max(full * 2.5, 0.1)) : Math.max(full * 2.5, 0.5), 101);
       return {
         headline: m('full', 'Full Kelly size', full, 'pct', bet ? 'Share of bankroll per bet' : 'Share of wealth invested; above 100% means leverage'),
-        metrics: [m('used', 'Your size', used, 'pct'), m('g', bet ? 'Growth per bet' : 'Excess growth a year', Number.isFinite(g) ? Math.expm1(g) : -1, 'pct'), m('share', 'Share of maximum growth kept', full > 0 && Number.isFinite(g) ? g / growth(full) : null, 'pct'), m('edge', bet ? 'Edge per 1 staked' : 'Sharpe ratio', bet ? edge : mu / s, bet ? 'pct' : 'num2'), m('half', 'Chance of ever losing half', full > 0 ? half ?? (v.fraction >= 200 ? 1 : null) : null, 'pct', 'Continuous approximation'), m('double', bet ? 'Bets to double, on average' : 'Years to double', g > 0 ? Math.LN2 / g : null, 'num2')],
-        verdict: edge <= 0 ? { tone: 'bad', title: 'No edge, no bet', text: 'The expected value is zero or negative. No sizing rule can fix that.' } : v.fraction > 200 ? { tone: 'bad', title: 'Overbetting to ruin', text: 'Above twice Kelly, long-run growth is negative even though every bet is favorable.' } : v.fraction > 100 ? { tone: 'warn', title: 'More risk for less growth', text: 'Past full Kelly you add volatility and lose growth at the same time.' } : { tone: 'good', title: `${n(v.fraction)}% Kelly`, text: 'Half Kelly keeps three quarters of the growth with half the volatility.' },
+        metrics: [m('used', 'Your size', used, 'pct'), m('g', bet ? 'Growth per bet' : 'Excess growth a year', Number.isFinite(g) ? Math.expm1(g) : -1, 'pct'), m('share', 'Share of maximum growth kept', share !== null && Number.isFinite(share) ? share : null, 'pct'), m('edge', bet ? 'Edge per 1 staked' : 'Sharpe ratio', bet ? edge : mu / s, bet ? 'pct' : 'num2'), m('half', 'Chance of ever losing half', half, 'pct', 'Continuous approximation'), m('double', bet ? 'Bets to double, on average' : 'Years to double', grows ? Math.LN2 / g : null, 'num2')],
+        verdict: edge <= 0 ? { tone: 'bad', title: 'No edge, no bet', text: 'The expected value is zero or negative. No sizing rule can fix that.' } : used === 0 ? { tone: 'neutral', title: 'Nothing at stake', text: 'At 0% of Kelly your wealth neither grows nor shrinks.' } : g === -Infinity ? { tone: 'bad', title: 'One loss wipes you out', text: 'At this size a single loss takes everything, however good the odds.' } : flat ? { tone: 'bad', title: 'All risk, no growth', text: 'At this size long-run growth is zero, even though the odds are in your favor.' } : !grows ? { tone: 'bad', title: 'Overbetting to ruin', text: 'At this size long-run growth is negative, even though the odds are in your favor.' } : v.fraction > 100 ? { tone: 'warn', title: 'More risk for less growth', text: 'Past full Kelly you add volatility and lose growth at the same time.' } : { tone: 'good', title: `${n(v.fraction)}% Kelly`, text: `Half Kelly keeps ${p(growth(full / 2) / growth(full), 0)} of the maximum growth with half the money at risk.` },
         charts: [{ type: 'line', title: 'Growth against bet size', x: { label: bet ? 'Share of bankroll' : 'Exposure', format: 'pct' }, y: { label: 'Growth rate', format: 'pct' }, series: [{ name: 'Growth', points: grid.map((f) => { const y = growth(f); return [f, Number.isFinite(y) ? y : null]; }) }], refs: [{ axis: 'x', value: full, label: 'Full Kelly' }, { axis: 'x', value: used, label: 'You' }] }, { type: 'line', title: 'One run of luck, different sizes', x: { label: bet ? 'Bets' : 'Years', format: 'int' }, y: { label: 'Wealth, start = 1', format: 'num2' }, series: levels.map((k) => ({ name: `${n(k * 100)}% Kelly`, points: wealth(full * k) })), note: 'Every line faces the same outcomes. Change the seed for another run.' }],
       };
     },
@@ -294,7 +302,7 @@ export const quant = [
       const lo = both.centers[0] - both.width / 2;
       const count = (list: typeof smart) => { const c = Array<number>(30).fill(0); for (const x of list) c[Math.min(29, Math.max(0, Math.floor((x.pnl - lo) / both.width)))]++; return c; };
       return {
-        headline: m('sd', 'Profit risk against symmetric quoting', P.sd > 0 ? S.sd / P.sd - 1 : null, 'pct', 'Change in the standard deviation of session profit', S.sd < P.sd ? 'good' : 'bad'),
+        headline: m('sd', 'Profit risk against symmetric quoting', P.sd > 0 ? S.sd / P.sd - 1 : null, 'pct', 'Change in the standard deviation of session profit', P.sd === 0 || near(S.sd, P.sd) ? undefined : S.sd < P.sd ? 'good' : 'bad'),
         metrics: [m('mean', 'Average session profit', S.mean, 'money'), m('msd', 'Profit standard deviation', S.sd, 'money'), m('ratio', 'Profit per unit of risk', S.sd > 0 ? S.mean / S.sd : null, 'num2', P.sd > 0 ? `Symmetric: ${n(P.mean / P.sd, 2)}` : undefined), m('spread', 'Opening spread', spreadAt(1), 'money'), m('fills', 'Fills per session', S.fills, 'num2'), m('q', 'Typical closing inventory', S.q, 'num2', `Symmetric: ${n(P.q, 2)}`), m('low', '5th percentile profit', S.low, 'money')],
         charts: [{ type: 'line', title: 'Quotes during one session', x: { label: 'Session', format: 'pct' }, y: { label: 'Price', format: 'money' }, series: [{ name: 'Mid', points: show.map((x) => [x.t, x.s]) }, { name: 'Bid', points: show.map((x) => [x.t, x.bid]) }, { name: 'Ask', points: show.map((x) => [x.t, x.ask]) }] }, { type: 'line', title: 'Inventory during the same session', x: { label: 'Session', format: 'pct' }, y: { label: 'Units held', format: 'int' }, series: [{ name: 'Inventory', points: show.map((x) => [x.t, x.q]), step: true }], refs: [{ axis: 'y', value: 0, label: 'Flat' }] }, { type: 'bar', title: 'Session profit: inventory-aware against symmetric', x: { label: 'Profit' }, y: { label: 'Sessions', format: 'int' }, categories: both.centers.map((c) => n(c, 0)), series: [{ name: 'Inventory-aware', values: count(smart) }, { name: 'Symmetric', values: count(plain) }] }],
         tables: [{ title: 'Strategies compared', columns: [{ label: 'Strategy' }, { label: 'Average profit', format: 'money' }, { label: 'Std deviation', format: 'money' }, { label: '5th percentile', format: 'money' }, { label: 'Fills', format: 'num2' }, { label: 'Closing inventory (RMS)', format: 'num2' }], rows: [['Inventory-aware', S.mean, S.sd, S.low, S.fills, S.q], ['Symmetric, same average spread', P.mean, P.sd, P.low, P.fills, P.q]] }],

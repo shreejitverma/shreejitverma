@@ -20,6 +20,10 @@ function toDays(value: number, unit: keyof typeof UNITS): number {
 }
 const yieldMetric = (kind: YieldKind, value: number): Metric => m(kind, NAMES[kind].name, value, 'pct4', NAMES[kind].hint);
 
+// A return for a worked step, with enough digits that one near 0% or -100%
+// still gives the printed answer.
+const exact = (x: number) => p(x, Math.min(16, Math.max(4, 1 - Math.floor(Math.log10(Math.min(Math.abs(x), 1 + x))))));
+
 const FORMULAS = [
   { name: 'EAY', expr: '(1 + HPY)^(365/t) - 1' },
   { name: 'BEY', expr: '2 × [(1 + EAY)^½ - 1]' },
@@ -28,16 +32,16 @@ const FORMULAS = [
 ];
 const INSIGHTS = [
   'The bank discount yield understates the return twice: it divides by face value instead of price, and it uses a 360-day year.',
-  'Compare securities on EAY. The other four are quoting conventions, not returns.',
+  'Compare securities on EAY. HPY ignores how long you wait, and the other three are quoting conventions.',
 ];
 const ASSUMPTIONS = ['No cash flows before maturity unless you add one.', 'Months and quarters convert at 365/12 and 365/4 days. Enter days for an exact trade.'];
 
 function steps(set: YieldSet, days: number): NonNullable<Result['steps']> {
   return [
-    { label: 'EAY', formula: FORMULAS[0].expr, calc: `(1 + ${p(set.hpy, 4)})^(365/${n(days, 1)}) - 1 = ${p(set.eay, 4)}` },
-    { label: 'BEY', formula: FORMULAS[1].expr, calc: `2 × [(1 + ${p(set.eay, 4)})^½ - 1] = ${p(set.bey, 4)}` },
-    { label: 'MMY', formula: FORMULAS[2].expr, calc: `${p(set.hpy, 4)} × 360 / ${n(days, 1)} = ${p(set.mmy, 4)}` },
-    { label: 'BDY', formula: 'MMY / (1 + HPY)', calc: `${p(set.mmy, 4)} / (1 + ${p(set.hpy, 4)}) = ${p(set.bdy, 4)}` },
+    { label: 'EAY', formula: FORMULAS[0].expr, calc: `(1 + ${exact(set.hpy)})^(365/${n(days)}) - 1 = ${p(set.eay, 4)}` },
+    { label: 'BEY', formula: FORMULAS[1].expr, calc: `2 × [(1 + ${exact(set.eay)})^½ - 1] = ${p(set.bey, 4)}` },
+    { label: 'MMY', formula: FORMULAS[2].expr, calc: `${exact(set.hpy)} × 360 / ${n(days)} = ${p(set.mmy, 4)}` },
+    { label: 'BDY', formula: 'MMY / (1 + HPY)', calc: `${p(set.mmy, 4)} / (1 + ${exact(set.hpy)}) = ${p(set.bdy, 4)}` },
   ];
 }
 
@@ -52,7 +56,7 @@ function horizonChart(eay: number, maxDays: number): NonNullable<Result['charts'
 }
 
 function result(set: YieldSet, days: number, from: YieldKind | null, extra: Metric[] = [], second?: number): Result {
-  if (!(set.hpy > -1) || !Number.isFinite(set.eay)) throw new InputError('These inputs imply losing more than the whole investment. Check the yield and the period.');
+  if (!(set.hpy > -1)) throw new InputError('These inputs imply losing the whole investment or more. Check the yield and the period.');
   const targets = KINDS.filter((k) => k !== from);
   const lead: YieldKind = from === 'eay' ? 'hpy' : 'eay';
   const other = second ? yieldsFromHpy((1 + set.eay) ** (second / 365) - 1, second) : null;
@@ -61,7 +65,7 @@ function result(set: YieldSet, days: number, from: YieldKind | null, extra: Metr
     headline: yieldMetric(lead, set[lead]),
     metrics: [...targets.filter((k) => k !== lead).map((k) => yieldMetric(k, set[k])), ...extra],
     charts: [horizonChart(set.eay, days * 1.5)],
-    ...(other ? { tables: [{ title: 'Same effective yield over a different holding period', columns: [{ label: 'Convention' }, { label: `${n(days, 0)} days`, format: 'pct4' as const }, { label: `${n(second!, 0)} days`, format: 'pct4' as const }], rows: KINDS.map((k) => [NAMES[k].name, set[k], other[k]]) }] } : {}),
+    ...(other ? { tables: [{ title: 'Same effective yield over a different holding period', columns: [{ label: 'Convention' }, { label: `${n(days)} days`, format: 'pct4' as const }, { label: `${n(second!)} days`, format: 'pct4' as const }], rows: KINDS.map((k) => [NAMES[k].name, set[k], other[k]]) }] } : {}),
     steps: steps(set, days),
   };
 }
@@ -90,7 +94,7 @@ export const yields = [
   converter('effective-annual-yield', 'eay', 4.5, 91, 'Starts from the effective annual yield, the only convention that compares fairly across maturities, and restates it in the quoting conventions.'),
   converter('bank-discount-yield', 'bdy', 4.2, 91, 'Converts the discount rate quoted on US Treasury bills into the yields that actually measure return.'),
   converter('bond-equivalent-yield', 'bey', 4.3, 182, 'Restates a semiannual bond equivalent yield, the convention for US Treasuries, as effective and money market yields.'),
-  converter('money-market-yield', 'mmy', 4.4, 91, 'Converts an actual/360 simple yield, the convention for commercial paper, CDs, and SOFR, into the other forms.'),
+  converter('money-market-yield', 'mmy', 4.4, 91, 'Converts an actual/360 simple yield, the convention for CDs, repo, and SOFR, into the other forms.'),
 
   define({
     slug: 'purchase-price-yields',
@@ -101,22 +105,22 @@ export const yields = [
       const days = toDays(v.t, v.unit);
       const hpy = (v.sell + v.income) / v.buy - 1;
       const base = result(yieldsFromHpy(hpy, days), days, null, [], toDays(v.t2, v.unit2));
-      return { ...base, metrics: [...base.metrics, m('gain', 'Gain', v.sell + v.income - v.buy, 'money')], steps: [{ label: 'HPY', formula: '(Sale + Income) / Purchase - 1', calc: `(${n(v.sell)} + ${n(v.income)}) / ${n(v.buy)} - 1 = ${p(hpy, 4)}` }, ...base.steps!] };
+      return { ...base, metrics: [...base.metrics, m('gain', 'Gain', v.sell + v.income - v.buy, 'money')], steps: [{ label: 'HPY', formula: '(Sale + Income) / Purchase - 1', calc: `(${n(v.sell)} + ${n(v.income)}) / ${n(v.buy)} - 1 = ${exact(hpy)}` }, ...base.steps!] };
     },
     formulas: [{ name: 'HPY', expr: '(P₁ - P₀ + CF) / P₀' }, ...FORMULAS], insights: INSIGHTS, assumptions: [...ASSUMPTIONS, 'Bank discount yield treats the final value as face value.'],
   }),
 
   define({
     slug: 'quoted-price-yields',
-    about: 'US Treasury bills trade on a discount rate, shown as a quoted price of 100 minus the rate. This turns the quote into the invoice price and every yield convention.',
-    inputs: { quote: num('Quoted price', 95.8, { min: 0.01, max: 100, step: 0.05, help: '100 minus the annualized discount rate, as T-bill and money market futures are quoted.' }), days: int('Days to maturity', 91, { min: 1, max: 360 }), face: money('Face value', 10000, { min: 1 }), t2: period2(182), unit2: choice('Comparison unit', 'days', UNITS) },
+    about: 'US Treasury bills trade on a discount rate. This takes the rate as a futures-style price, 100 minus the rate, and turns it into the invoice price and every yield convention.',
+    inputs: { quote: num('Quoted price', 95.8, { min: 0.01, max: 100, step: 0.05, help: '100 minus the annualized discount rate, as T-bill futures are quoted. Dealers quote the discount rate itself: 4.2, not 95.8.' }), days: int('Days to maturity', 91, { min: 1, max: 360 }), face: money('Face value', 10000, { min: 1 }), t2: period2(182), unit2: choice('Comparison unit', 'days', UNITS) },
     presets: [{ name: '13-week bill', values: { quote: 95.8, days: 91 } }, { name: '26-week bill', values: { quote: 96, days: 182 } }],
     compute: (v) => {
       const discount = (100 - v.quote) / 100;
       const price = 1 - (discount * v.days) / 360;
       if (!(price > 0)) throw new InputError('The discount is larger than the face value. Raise the quote or shorten the maturity.', 'quote');
       const base = result(yieldsFromHpy(1 / price - 1, v.days), v.days, null, [], toDays(v.t2, v.unit2));
-      return { ...base, metrics: [m('price', 'Purchase price', price * v.face, 'money'), m('disc', 'Discount', (1 - price) * v.face, 'money'), ...base.metrics], steps: [{ label: 'Purchase price', formula: 'Face × [1 - d × t / 360]', calc: `${n(v.face)} × [1 - ${p(discount)} × ${v.days} / 360] = ${n(price * v.face)}` }, ...base.steps!] };
+      return { ...base, metrics: [m('price', 'Purchase price', price * v.face, 'money'), m('disc', 'Discount', (1 - price) * v.face, 'money'), ...base.metrics], steps: [{ label: 'Purchase price', formula: 'Face × [1 - d × t / 360]', calc: `${n(v.face)} × [1 - ${p(discount, 4)} × ${v.days} / 360] = ${n(price * v.face)}` }, ...base.steps!] };
     },
     formulas: [{ name: 'Discount rate', expr: 'd = (100 - Quote) / 100' }, { name: 'Price', expr: 'P = Face × (1 - d × t / 360)' }, ...FORMULAS], insights: ['A quote of 95.80 does not mean you pay 95.80. For a 91-day bill you pay about 98.94.', ...INSIGHTS], assumptions: ['Face value is repaid in full at maturity.'],
   }),
@@ -125,7 +129,7 @@ export const yields = [
     slug: 'yield-converter',
     about: 'One converter for all five conventions. Enter any quoted yield and its period to get the other four.',
     inputs: { rate: pct('Quoted yield', 4.25, { min: -99, max: 1000, step: 0.05 }), kind: choice('Quoted as', 'bdy', { hpy: 'Holding period (HPY)', eay: 'Effective annual (EAY)', bey: 'Bond equivalent (BEY)', mmy: 'Money market (MMY)', bdy: 'Bank discount (BDY)' }), t: period(91), unit: choice('Period unit', 'days', UNITS) },
-    presets: [{ name: 'T-bill discount rate', values: { rate: 4.25, kind: 'bdy', t: 91 } }, { name: 'Commercial paper', values: { rate: 4.6, kind: 'mmy', t: 30 } }, { name: 'High-yield savings APY', values: { rate: 4.1, kind: 'eay', t: 365 } }],
+    presets: [{ name: 'T-bill discount rate', values: { rate: 4.25, kind: 'bdy', t: 91 } }, { name: 'Commercial paper', values: { rate: 4.6, kind: 'bdy', t: 30 } }, { name: 'High-yield savings APY', values: { rate: 4.1, kind: 'eay', t: 365 } }],
     compute: (v) => {
       const days = toDays(v.t, v.unit);
       if (v.kind === 'bdy' && (v.rate / 100) * (days / 360) >= 1) throw new InputError('This discount is larger than the face value.', 'rate');

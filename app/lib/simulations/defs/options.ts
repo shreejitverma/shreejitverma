@@ -1,4 +1,4 @@
-import { curve, histogram } from './shared';
+import { curve, histogram, near } from './shared';
 import { choice, int, money, num, pct } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
 import { americanPrice, bsm, crr, deltaOf, greeks, impliedVol, type BsmInput, type OptionType } from '../math/options';
@@ -87,7 +87,7 @@ export const options = [
       const called = (v.k - v.s + premium) / v.s;
       return {
         headline: m('prem', 'Premium collected', premium * v.size, 'money'),
-        metrics: [m('max', 'Maximum profit', st.maxProfit, 'money'), m('loss', 'Maximum loss', st.maxLoss, 'money', 'If the stock goes to zero'), ...breakevenMetrics(st.breakevens), m('static', 'Return if unchanged', (premium + Math.min(0, v.k - v.s)) / v.s, 'pct'), m('called', 'Return if called away', called, 'pct'), m('ann', 'Premium yield, annualized', premium / v.s / v.t, 'pct', 'Simple, before dividends'), m('prob', 'Risk-neutral chance of being called', bsm(input).nd2, 'pct'), m('delta', 'Position delta', v.size * (1 - greeks(input, 'call').delta), 'num2')],
+        metrics: [m('max', st.maxProfit < 0 ? 'Best case, still a loss' : 'Maximum profit', st.maxProfit, 'money'), m('loss', 'Maximum loss', st.maxLoss, 'money', 'If the stock goes to zero'), ...breakevenMetrics(st.breakevens), m('static', 'Return if unchanged', (premium + Math.min(0, v.k - v.s)) / v.s, 'pct'), m('called', 'Return if called away', called, 'pct'), m('ann', 'Premium yield, annualized', premium / v.s / v.t, 'pct', 'Simple, before dividends'), m('prob', 'Risk-neutral chance of being called', bsm(input).nd2, 'pct'), m('delta', 'Position delta', v.size * (1 - greeks(input, 'call').delta), 'num2')],
         ...st.result,
       };
     },
@@ -133,7 +133,7 @@ export const options = [
       const outside = 1 - chance(low) + chance(high);
       return {
         headline: m('prem', v.side === 'long' ? 'Premium paid' : 'Premium received', (put + call) * v.size, 'money'),
-        metrics: [m('max', 'Maximum profit', st.maxProfit, 'money'), m('loss', 'Maximum loss', st.maxLoss, 'money', undefined, v.side === 'short' ? 'bad' : undefined), ...breakevenMetrics(st.breakevens), m('move', 'Move needed to break even', Math.max(high / v.s - 1, 1 - low / v.s), 'pct', 'The larger of the two sides'), m('pop', 'Risk-neutral chance of profit', v.side === 'long' ? outside : 1 - outside, 'pct'), m('delta', 'Delta', total('delta'), 'num2'), m('gamma', 'Gamma', total('gamma'), 'num2'), m('vega', 'Vega per vol point', total('vega') / 100, 'money'), m('theta', 'Theta per day', total('theta') / 365, 'money')],
+        metrics: [m('max', 'Maximum profit', st.maxProfit, 'money'), m('loss', 'Maximum loss', st.maxLoss, 'money', undefined, v.side === 'short' ? 'bad' : undefined), ...breakevenMetrics(st.breakevens), m('move', 'Move needed to break even', Math.max(...st.breakevens.map((b) => Math.abs(b / v.s - 1))), 'pct', st.breakevens.length > 1 ? 'The larger of the two sides' : 'To the only break-even price'), m('pop', 'Risk-neutral chance of profit', v.side === 'long' ? outside : 1 - outside, 'pct'), m('delta', 'Delta', total('delta'), 'num2'), m('gamma', 'Gamma', total('gamma'), 'num2'), m('vega', 'Vega per vol point', total('vega') / 100, 'money'), m('theta', 'Theta per day', total('theta') / 365, 'money')],
         ...st.result,
         warnings: v.side === 'short' ? ['A short straddle or strangle has unlimited loss on the upside. Brokers margin it accordingly.'] : [],
       };
@@ -152,14 +152,14 @@ export const options = [
       const input = { s: v.s, k: v.k, t: v.t, r: v.r / 100, q: v.q / 100 };
       const iv = impliedVol(v.price, input, v.type);
       const floor = bsm({ ...input, sigma: 0 })[v.type];
-      if (iv === null) throw new InputError(`No volatility reproduces this price. It must be above the discounted intrinsic value of ${n(floor, 2)} and below ${v.type === 'call' ? 'the spot price' : 'the discounted strike'}.`, 'price');
+      if (iv === null) throw new InputError(`No volatility reproduces this price. It must be above the discounted intrinsic value of ${n(floor, 2)} and below ${v.type === 'call' ? `the spot price${v.q > 0 ? ' discounted at the dividend yield' : ''}` : 'the discounted strike'}.`, 'price');
       const fair = bsm({ ...input, sigma: v.realized / 100 })[v.type];
       const vega = greeks({ ...input, sigma: iv }, v.type).vega / 100;
       const vols = linspace(0.01, Math.max(1, iv * 1.8), 80);
       return {
         headline: m('iv', 'Implied volatility', iv, 'pct'),
         metrics: [m('daily', 'Expected daily move', iv / Math.sqrt(252), 'pct', 'One standard deviation'), m('lo', 'One-sigma low by expiry', v.s * Math.exp(-iv * Math.sqrt(v.t)), 'money'), m('hi', 'One-sigma high by expiry', v.s * Math.exp(iv * Math.sqrt(v.t)), 'money'), m('fair', 'Value at your forecast', fair, 'money'), m('edge', 'Edge if you are right', fair - v.price, 'money'), m('vega', 'Vega per vol point', vega, 'money')],
-        verdict: { tone: 'neutral', title: iv > v.realized / 100 ? 'The market expects more volatility than you do' : 'The market expects less volatility than you do', text: `The option implies ${p(iv)} against your forecast of ${n(v.realized)}%. ${iv > v.realized / 100 ? 'Selling and delta-hedging it' : 'Buying and delta-hedging it'} would profit if your forecast holds.` },
+        verdict: near(fair, v.price) ? { tone: 'neutral', title: 'No edge at this price', text: 'Your forecast gives the option its market price, so neither side has an edge.' } : { tone: 'neutral', title: iv > v.realized / 100 ? 'The market expects more volatility than you do' : 'The market expects less volatility than you do', text: `The option implies ${p(iv)} against your forecast of ${n(v.realized)}%. ${iv > v.realized / 100 ? 'Selling and delta-hedging it' : 'Buying and delta-hedging it'} would profit if your forecast holds.` },
         charts: [{ type: 'line', title: 'Option price against volatility', x: { label: 'Volatility', format: 'pct' }, y: { label: 'Price', format: 'money' }, series: [{ name: 'Model price', points: vols.map((sigma) => [sigma, bsm({ ...input, sigma })[v.type]]) }], refs: [{ axis: 'y', value: v.price, label: 'Market price' }, { axis: 'x', value: iv, label: 'Implied' }] }],
       };
     },
@@ -183,11 +183,13 @@ export const options = [
       const sizes = [5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200].filter((x) => crr(input, v.type, x, true));
       const dt = v.t / v.steps;
       const small = crr(input, v.type, Math.min(6, v.steps), true);
-      const exercise = intrinsic > 0 && american - intrinsic < 1e-6 * v.k;
+      const gain = american - intrinsic;
+      const even = gain < 1e-6 * v.k;
       return {
         headline: m('am', 'American value', american, 'money'),
         metrics: [m('eu', 'European value', european, 'money', 'Black-Scholes'), m('prem', 'Early-exercise premium', american - european, 'money'), m('intrinsic', 'Exercise now', intrinsic, 'money'), m('p', 'Risk-neutral up probability', tree.p, 'pct'), m('u', 'Up factor per step', tree.up, 'num')],
-        verdict: exercise ? { tone: 'warn', title: 'Exercise now', text: 'Holding is worth no more than the intrinsic value.' } : { tone: 'good', title: 'Hold', text: `Keeping the option alive is worth ${n(american - intrinsic, 2)} more than exercising today.` },
+        // The European value tells a tie from a loss: it is what waiting to expiry is worth.
+        verdict: even && european > intrinsic - 1e-6 * v.k ? { tone: 'neutral', title: 'Holding and exercising are even', text: `Both are worth about ${n(intrinsic, 2)} today.` } : even ? { tone: 'warn', title: 'Exercise now', text: 'Holding is worth no more than the intrinsic value.' } : { tone: 'good', title: 'Hold', text: `Keeping the option alive is worth ${gain < 0.005 ? '' : `${n(gain, 2)} `}more than exercising today.` },
         charts: [
           { type: 'line', title: 'Optimal exercise boundary', x: { label: 'Years from now', format: 'num2' }, y: { label: 'Spot price', format: 'money' }, series: [{ name: v.type === 'put' ? 'Exercise at or below' : 'Exercise at or above', points: tree.boundary.map((b, i): [number, number | null] => [i * dt, b]) }], refs: [{ axis: 'y', value: v.k, label: 'Strike' }], note: 'No line means early exercise is never optimal in the range the tree reaches.' },
           { type: 'line', title: 'Convergence as steps increase', x: { label: 'Steps', format: 'int' }, y: { label: 'Tree price', format: 'money' }, series: [{ name: 'American, raw tree', points: sizes.map((x) => [x, crr(input, v.type, x, true)!.price]) }], refs: [{ axis: 'y', value: american, label: 'Accelerated' }] },
@@ -217,8 +219,11 @@ export const options = [
       };
       const span = Math.max(0.3, 4 * Math.sqrt(w(0)));
       const density = (k: number) => { const sw = Math.sqrt(w(k)); const d2 = -k / sw - sw / 2; return (g(k) * Math.exp(-0.5 * d2 * d2)) / (sw * Math.sqrt(2 * Math.PI)); };
-      const ks = linspace(-1.5, 1.5, 601);
-      const bad = ks.filter((k) => g(k) < 0);
+      // Covers every point of the density chart, so the verdict cannot miss what the chart shows.
+      const ks = [...linspace(-1.5, 1.5, 601), ...linspace(-span, span, 201)].sort((x, y) => x - y);
+      const bad: [number, number][] = [];
+      ks.forEach((k, i) => { if (g(k) >= 0) return; if (i > 0 && g(ks[i - 1]) < 0) bad.at(-1)![1] = k; else bad.push([k, k]); });
+      const strike = (k: number) => n(v.s * Math.exp(k), v.s < 10 ? 4 : 1);
       const atm = vol(0);
       const flat = (k: number) => { const sw = atm * Math.sqrt(v.t); const d2 = -k / sw - sw / 2; return Math.exp(-0.5 * d2 * d2) / (sw * Math.sqrt(2 * Math.PI)); };
       const delta25 = (sign: 1 | -1) => { let [lo, hi] = [0, sign * 3]; for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; const sw = Math.sqrt(w(mid)); const d1 = -mid / sw + sw / 2; if (normCdf(sign * d1) > 0.25) lo = mid; else hi = mid; } return (lo + hi) / 2; };
@@ -226,7 +231,7 @@ export const options = [
       return {
         headline: m('atm', 'At-the-money volatility', atm, 'pct'),
         metrics: [m('rr', '25-delta risk reversal', vol(kc) - vol(kp), 'pct', 'Call volatility minus put volatility'), m('fly', '25-delta butterfly', (vol(kc) + vol(kp)) / 2 - atm, 'pct', 'Wing volatility over at-the-money'), m('v25c', '25-delta call volatility', vol(kc), 'pct'), m('v25p', '25-delta put volatility', vol(kp), 'pct'), m('ming', 'Lowest arbitrage check g(k)', Math.min(...ks.map(g)), 'num', 'Must stay at or above zero')],
-        verdict: bad.length ? { tone: 'bad', title: 'Butterfly arbitrage', text: `The implied density is negative near strikes of ${n(v.s * Math.exp(bad[0]), 1)} to ${n(v.s * Math.exp(bad.at(-1)!), 1)}. A butterfly there costs less than nothing.` } : { tone: 'good', title: 'No butterfly arbitrage', text: 'The implied density is non-negative across the strikes checked.' },
+        verdict: bad.length ? { tone: 'bad', title: 'Butterfly arbitrage', text: `The implied density is negative near strikes of ${bad.map(([from, to]) => (strike(from) === strike(to) ? strike(from) : `${strike(from)} to ${strike(to)}`)).join(' and ')}. A butterfly there costs less than nothing.` } : { tone: 'good', title: 'No butterfly arbitrage', text: 'The implied density is non-negative across the strikes checked.' },
         charts: [
           { type: 'line', title: 'Implied volatility smile', x: { label: 'Strike', format: 'money' }, y: { label: 'Implied volatility', format: 'pct' }, series: [{ name: 'SVI smile', points: linspace(-span, span, 121).map((k) => [v.s * Math.exp(k), vol(k)]) }], refs: [{ axis: 'x', value: v.s, label: 'Forward' }] },
           { type: 'line', title: 'Implied distribution of log returns', x: { label: 'Log return to expiry', format: 'pct' }, y: { label: 'Density', format: 'num2' }, series: [{ name: 'From the smile', points: curve(density, -span, span, 201) }, { name: 'Lognormal at at-the-money vol', muted: true, points: curve(flat, -span, span, 201) }] },
@@ -353,7 +358,7 @@ export const options = [
       const vega = greeks({ s: v.s, k: v.k, t: v.t, r, sigma: iv }, v.type).vega;
       return {
         headline: m('mean', 'Average hedged profit', mean(pnls), 'money', 'Per share, at expiry'),
-        metrics: [m('sd', 'Standard deviation', stdev(pnls), 'money'), m('win', 'Share of paths that make money', pnls.filter((x) => x > 0).length / pnls.length, 'pct'), m('p5', '5th percentile', quantileSorted(sorted, 0.05), 'money'), m('p95', '95th percentile', quantileSorted(sorted, 0.95), 'money'), m('theory', 'Theoretical edge before costs', expected, 'money', 'Option value at realized minus implied volatility'), m('rule', 'Hedging error rule of thumb', Math.sqrt(Math.PI / 4) * vega * rv / Math.sqrt(v.rebalances), 'money', '√(π/4) × vega × σ / √N'), m('prem', 'Premium', premium, 'money')],
+        metrics: [m('sd', 'Standard deviation', stdev(pnls), 'money'), m('win', 'Share of paths that make money', pnls.filter((x) => x > 0).length / pnls.length, 'pct'), m('p5', '5th percentile', quantileSorted(sorted, 0.05), 'money'), m('p95', '95th percentile', quantileSorted(sorted, 0.95), 'money'), m('theory', 'Theoretical edge before costs', expected, 'money', `Option value at ${v.side === 'short' ? 'implied minus realized' : 'realized minus implied'} volatility, carried to expiry`), m('rule', 'Hedging error rule of thumb', Math.sqrt(Math.PI / 4) * vega * rv / Math.sqrt(v.rebalances), 'money', '√(π/4) × vega × σ / √N'), m('prem', 'Premium', premium, 'money')],
         charts: [{ type: 'bar', title: 'Distribution of hedged profit', x: { label: 'Profit per share' }, y: { label: 'Paths', format: 'int' }, categories: bins.centers.map((c) => n(c, 2)), series: [{ name: 'Paths', values: bins.counts }] }, { type: 'line', title: 'Mark-to-market profit on the first path', x: { label: 'Years', format: 'num2' }, y: { label: 'Profit per share', format: 'money' }, series: [{ name: 'Hedged position', points: first }], refs: [{ axis: 'y', value: 0, label: 'Zero' }] }],
       };
     },

@@ -5,6 +5,7 @@ import { choice, flag, int, money, num, pct, years, date } from '../fields';
 import { metric as m, n, p, range } from '../format';
 import { addMonths, xirr, type DatedFlow } from '../math/finance';
 import { InputError, define } from '../types';
+import { near } from './shared';
 import { FILING, TAX_YEARS, US_TAX, US_TAX_SOURCES, gainsTax, investmentSurtax, ordinaryTax, payrollTax } from '../us-tax';
 
 const lakh = 100_000;
@@ -54,35 +55,45 @@ export const regional = [
       if (v.retire <= v.age) throw new InputError('Retirement age must be above your current age.', 'retire');
       const L = US_TAX[v.year];
       const net = (1 + v.ret / 100) * (1 - v.fee / 100) - 1;
-      const run = (own: number, withMatch: boolean, growth = net) => {
+      const run = (growth: number) => {
         let x = v.balance;
+        let lost = 0; // the match not claimed, with its growth
+        const first = { ideal: 0, missed: 0 };
         const list = [];
         for (let a = v.age; a < v.retire; a++) {
           const k = a - v.age;
           const up = (1 + v.index / 100) ** k;
           const pay = v.salary * (1 + v.raise / 100) ** k;
           const catchUp = a >= 60 && a <= 63 ? L.catchUp60 : a >= 50 ? L.catchUp50 : 0;
-          const mine = Math.min((pay * own) / 100, (L.deferral + catchUp) * up);
-          const counted = Math.min(pay, L.compensation * up);
-          const theirs = withMatch ? Math.min((Math.min(mine, (counted * v.upTo) / 100) * v.match) / 100, Math.max(0, L.additions * up - Math.min(mine, L.deferral * up))) : 0;
+          const most = (L.deferral + catchUp) * up;
+          const mine = Math.min((pay * v.pctOwn) / 100, most);
+          const matched = (Math.min(pay, L.compensation * up) * v.upTo) / 100;
+          const employer = (own: number) => Math.min((Math.min(own, matched) * v.match) / 100, Math.max(0, L.additions * up - Math.min(own, L.deferral * up)));
+          const theirs = employer(mine);
+          // Both sides share the additions limit, so beyond `full` each dollar
+          // you add takes one away from a generous match.
+          const full = (L.additions * up) / (1 + v.match / 100);
+          const ideal = Math.min(matched, most, full < L.deferral * up ? full : Infinity);
+          const best = employer(ideal);
+          const missed = best - theirs < 0.5 ? 0 : best - theirs;
+          if (k === 0) Object.assign(first, { ideal, missed });
+          lost += lost * growth + missed * (1 + growth / 2);
           const gain = x * growth + ((mine + theirs) * growth) / 2;
           x += mine + theirs + gain;
           list.push([a + 1, pay, mine, theirs, gain, x]);
         }
-        return list;
+        return { list, lost, ...first };
       };
-      const list = run(v.pctOwn, true);
+      const { list, lost, ideal, missed } = run(net);
       const last = list.at(-1)![5];
-      // Above the IRS pay limit, a smaller share of salary earns the full match.
-      const need = (v.upTo * Math.min(v.salary, L.compensation)) / v.salary;
-      const best = run(Math.max(v.pctOwn, need), true);
       const [mine, theirs] = [list[0][2], list[0][3]];
-      const missed = Math.max(0, best[0][3] - theirs);
+      const need = n((100 * ideal) / v.salary);
+      const offered = v.match > 0 && v.upTo > 0;
       const limit = L.deferral + (v.age >= 60 && v.age <= 63 ? L.catchUp60 : v.age >= 50 ? L.catchUp50 : 0);
       return {
         headline: m('bal', `Balance at ${v.retire}`, last, 'money0'),
-        metrics: [m('mine', 'You put in this year', mine, 'money0', `Limit ${n(limit)}`), m('match', 'Employer adds this year', theirs, 'money0'), m('missed', 'Match you are missing a year', missed, 'money0', undefined, missed > 0 ? 'bad' : 'good'), m('cost', 'Cost of that by retirement', best.at(-1)![5] - last, 'money0', 'If you contributed enough for the full match'), m('real', 'In today’s money at 2.5% inflation', last / 1.025 ** (v.retire - v.age), 'money0'), m('fees', 'Balance lost to fees', run(v.pctOwn, true, v.ret / 100).at(-1)![5] - last, 'money0'), m('inc', 'Yearly income at a 4% withdrawal', last * 0.04, 'money0')],
-        verdict: missed > 0 ? { tone: 'bad', title: 'You are turning down part of your pay', text: `Raising your contribution to ${n(need, 2)}% earns an instant ${n(v.match)}% return on the extra money.` } : { tone: 'good', title: 'You get the full match', text: mine >= limit - 1 ? 'You are also at the IRS limit.' : `You could still add ${n(limit - mine, 0)} this year.` },
+        metrics: [m('mine', 'You put in this year', mine, 'money0', `Limit ${n(limit)}`), m('match', 'Employer adds this year', theirs, 'money0'), m('missed', 'Match you are missing a year', missed, 'money0', offered ? undefined : 'Your employer offers no match', missed > 0 ? 'bad' : offered ? 'good' : 'neutral'), m('cost', 'Cost of that by retirement', lost, 'money0', 'The match you miss every year, with its growth'), m('real', 'In today’s money at 2.5% inflation', last / 1.025 ** (v.retire - v.age), 'money0'), m('fees', 'Balance lost to fees', run(v.ret / 100).list.at(-1)![5] - last, 'money0'), m('inc', 'Yearly income at a 4% withdrawal', last * 0.04, 'money0')],
+        verdict: missed > 0 ? mine < ideal ? { tone: 'bad', title: 'You are turning down part of your pay', text: `Raising your contribution to ${need}% earns an instant ${n(v.match)}% return on the extra money.` } : { tone: 'warn', title: 'Your own money is crowding out the match', text: `You and your employer share one yearly limit of ${n(L.additions)}. Lowering your contribution to ${need}% gets you the largest match it allows.` } : { tone: offered ? 'good' : 'neutral', title: offered ? 'You get the full match' : 'There is no match to claim', text: mine >= limit - 1 ? 'You are also at the IRS limit.' : `You could still add ${n(limit - mine, 0)} this year.` },
         charts: [{ type: 'bar', title: 'Where the balance comes from', x: { label: 'Age' }, y: { label: 'Balance', format: 'money0' }, categories: list.map((r) => String(r[0])), series: (() => { let [a, b] = [v.balance, 0]; const own: number[] = []; const emp: number[] = []; const grow: number[] = []; for (const r of list) { a += r[2]; b += r[3]; own.push(a); emp.push(b); grow.push(Math.max(0, r[5] - a - b)); } return [{ name: 'Your money', values: own }, { name: 'Employer match', values: emp }, { name: 'Growth', values: grow }]; })(), stacked: true }],
         tables: [{ title: 'Year by year', columns: [{ label: 'Age', format: 'int' }, { label: 'Salary', format: 'money0' }, { label: 'You', format: 'money0' }, { label: 'Employer', format: 'money0' }, { label: 'Growth', format: 'money0' }, { label: 'Balance', format: 'money0' }], rows: list }],
       };
@@ -111,10 +122,11 @@ export const regional = [
       const tie = 1 - (pot - sideAfter) / pot;
       const roth = pot;
       const diff = roth - trad;
+      const even = near(roth, trad);
       return {
-        headline: m('diff', diff >= 0 ? 'Roth ends ahead by' : 'Traditional ends ahead by', Math.abs(diff), 'money0'),
+        headline: m('diff', even ? 'Difference after tax' : diff > 0 ? 'Roth ends ahead by' : 'Traditional ends ahead by', Math.abs(diff), 'money0'),
         metrics: [m('roth', 'Roth, after tax', roth, 'money0'), m('trad', 'Traditional, after tax', trad, 'money0', v.side === 'invested' ? 'Includes the invested tax saving' : 'Tax saving was spent'), m('tie', 'Break-even future tax rate', tie, 'pct', 'Roth wins above this'), m('save', 'Tax saved now with traditional', saving, 'money0', 'Each year'), m('pct', 'Difference', trad ? diff / trad : null, 'pct')],
-        verdict: { tone: 'neutral', title: diff >= 0 ? 'Roth looks better' : 'Traditional looks better', text: v.side === 'spent' ? 'Spending the tax saving tilts this toward Roth: a Roth contribution of the same size simply saves more.' : `The break-even is ${p(tie)}. You expect ${p(v.later / 100)} in retirement.` },
+        verdict: even ? { tone: 'neutral', title: 'A tie', text: 'Both leave you the same amount after tax, so choose on other grounds.' } : { tone: 'neutral', title: diff > 0 ? 'Roth looks better' : 'Traditional looks better', text: v.side === 'spent' ? 'Spending the tax saving tilts this toward Roth: a Roth contribution of the same size simply saves more.' : `The break-even is ${p(tie)}. You expect ${p(v.later / 100)} in retirement.` },
         charts: [{ type: 'line', title: 'Final value against your future tax rate', x: { label: 'Tax rate on withdrawals', format: 'pct' }, y: { label: 'After-tax value', format: 'money0' }, series: [{ name: 'Traditional', points: range(0, 50).map((x) => [x / 100, traditional(x / 100)]) }, { name: 'Roth', points: range(0, 50).map((x) => [x / 100, roth]) }], refs: [{ axis: 'x', value: v.later / 100, label: 'Your estimate' }] }],
       };
     },
@@ -149,7 +161,7 @@ export const regional = [
       const next = (() => { const w = v.wages + 100; const f = payrollTax(Math.max(0, w - v.cafeteria), v.year, v.filing); const b = Math.max(0, Math.max(0, w - v.pretax - v.cafeteria) + v.other + v.gains - deduction); const g = Math.min(v.gains, b); const i = ordinaryTax(b - g, v.year, v.filing).tax + gainsTax(b - g, g, v.year, v.filing) + investmentSurtax(v.other + v.gains, Math.max(0, w - v.pretax - v.cafeteria) + v.other + v.gains, v.filing); return (Math.max(0, i - v.credits) + f.socialSecurity + f.medicare + (b * v.state) / 100 - all) / 100; })();
       return {
         headline: m('home', 'Take-home a year', home, 'money0', 'After tax and pre-tax savings'),
-        metrics: [m('check', 'Per paycheck, from wages', (home - v.gains - v.other) / Number(v.periods), 'money', 'Assumes gains and other income arrive separately'), m('fed', 'Federal income tax', income, 'money0'), m('fica', 'Social Security and Medicare', payroll, 'money0'), m('st', 'State and local', state, 'money0'), m('eff', 'Effective rate, all taxes', gross ? all / gross : null, 'pct'), m('feff', 'Effective federal income tax rate', gross ? income / gross : null, 'pct'), m('bracket', 'Top federal bracket', o.marginal, 'pct'), m('next', 'Tax on the next dollar of wages', next, 'pct', 'Federal, FICA, and state together')],
+        metrics: [m('check', 'Per paycheck, from wages', (home - v.gains - v.other) / Number(v.periods), 'money', 'Assumes gains and other income arrive separately'), m('fed', 'Federal income tax', income, 'money0'), m('fica', 'Social Security and Medicare', payroll, 'money0'), m('st', 'State and local', state, 'money0'), m('eff', 'Effective rate, all taxes', gross ? all / gross : null, 'pct'), m('feff', 'Effective federal income tax rate', gross ? income / gross : null, 'pct'), m('bracket', 'Top federal bracket', base > 0 ? o.marginal : 0, 'pct', base > 0 ? undefined : 'No ordinary income is taxed'), m('next', 'Tax on the next dollar of wages', next, 'pct', 'Federal, FICA, and state together')],
         charts: [{ type: 'split', title: 'Where the money goes', format: 'money0', parts: [{ label: 'Take-home', value: Math.max(0, home) }, { label: 'Federal tax', value: income }, { label: 'FICA', value: payroll }, { label: 'State', value: state }, { label: 'Pre-tax savings', value: v.pretax + v.cafeteria }] }, { type: 'bar', title: 'Federal tax by bracket', x: { label: 'Bracket' }, y: { label: 'Tax', format: 'money0' }, categories: o.slices.map((s) => p(s.rate, 0)), series: [{ name: 'Tax', values: o.slices.map((s) => s.tax) }] }],
         tables: [{ title: 'Brackets on ordinary income', columns: [{ label: 'Rate', format: 'pct' }, { label: 'From', format: 'money0' }, { label: 'To' }, { label: 'Tax in this bracket', format: 'money' }], rows: o.slices.map((s) => [s.rate, s.from, Number.isFinite(s.to) ? n(s.to) : 'and above', s.tax]) }, { title: 'Calculation', columns: [{ label: 'Item' }, { label: 'Amount', format: 'money0' }], rows: [['Total income', gross], ['Pre-tax contributions', -(v.pretax + v.cafeteria)], [v.itemized > L.standard[v.filing] ? 'Itemized deductions' : 'Standard deduction', -deduction], ['Taxable income', taxable], ['Tax on ordinary income', o.tax], ['Tax on long-term gains', lt], ['Net investment income tax', surtax], ['Credits', -v.credits], ['Federal income tax', income]] }],
       };
@@ -183,7 +195,7 @@ export const regional = [
       const spend = costs.map((c, k) => { const open = x; const use = Math.min(x, c); x = (x - use) * (1 + v.ret / 100); return [v.start + k, c, open, use, c - use]; });
       const gap = spend.reduce((t, s) => t + (s[4] as number), 0);
       return {
-        headline: m('cover', 'Share of cost covered', need > 0 ? Math.min(1, have / need) : 1, 'pct', undefined, have >= need ? 'good' : have >= need * 0.6 ? 'warn' : 'bad'),
+        headline: m('cover', 'Share of cost covered', need > 0 ? Math.min(1, have / need) : 1, 'pct', need > 0 ? undefined : 'No college cost entered', need <= 0 ? 'neutral' : have >= need ? 'good' : have >= need * 0.6 ? 'warn' : 'bad'),
         metrics: [m('have', `Saved by age ${v.start}`, have, 'money0'), m('need', 'Needed by then', need, 'money0'), m('total', 'Total future cost', costs.reduce((a, b) => a + b, 0), 'money0'), m('month', 'Monthly saving to cover it all', required, 'money0'), m('gap', 'Shortfall during college', gap, 'money0'), m('fed', 'Tax avoided on growth', (gain * v.tax) / 100, 'money0', 'Against a taxable account'), m('state', 'State tax saved over the years', deduct * wait, 'money0')],
         charts: [{ type: 'line', title: 'Savings and what is needed', x: { label: 'Child’s age', format: 'int' }, y: { label: 'Balance', format: 'money0', zero: true }, series: [{ name: 'Your plan', points: pot.map((y, i) => [v.age + i, y]) }, { name: 'To cover it all', points: build(required).map((y, i) => [v.age + i, y]) }] }],
         tables: [{ title: 'College years', columns: [{ label: 'Age', format: 'int' }, { label: 'Cost', format: 'money0' }, { label: 'Balance', format: 'money0' }, { label: 'Paid from the plan', format: 'money0' }, { label: 'Shortfall', format: 'money0' }], rows: spend }],
@@ -197,7 +209,7 @@ export const regional = [
   define({
     slug: 'sukanya-samriddhi-yojana',
     about: 'Projects an Indian Sukanya Samriddhi account for a girl child: 15 years of deposits, tax-free growth, and maturity 21 years after opening.',
-    inputs: { deposit: money('Deposit each year', 1 * lakh, { min: 250, max: 1.5 * lakh, step: 5000 }), rate: pct('Interest rate', 8.2, { max: 20, step: 0.1, help: '8.2% through December 2026. The government resets it every quarter.' }), age: int('Girl’s age at opening', 4, { min: 0, max: 10 }), year: int('Year opened', 2027, { min: 2015, max: 2060 }), half: flag('Withdraw 50% at age 18 for education', false), inflation: pct('Inflation', 5, { max: 30, step: 0.5 }) },
+    inputs: { deposit: money('Deposit each year', 1 * lakh, { min: 250, max: 1.5 * lakh, step: 5000 }), rate: pct('Interest rate', 8.2, { max: 20, step: 0.1, help: '8.2% through December 2026. The government resets it every quarter.' }), age: int('Girl’s age at opening', 4, { min: 0, max: 9, help: 'The account must be opened before she turns ten.' }), year: int('Year opened', 2027, { min: 2015, max: 2060 }), half: flag('Withdraw 50% at age 18 for education', false), inflation: pct('Inflation', 5, { max: 30, step: 0.5 }) },
     presets: [{ name: 'Maximum deposit', values: { deposit: 1.5 * lakh } }],
     compute: (v) => {
       let x = 0;
@@ -229,7 +241,7 @@ export const regional = [
   define({
     slug: 'employees-provident-fund',
     about: 'Projects an Indian EPF balance to retirement, splitting the employer’s share between EPF and the pension scheme under the ₹25,000 wage ceiling in force since September 2026.',
-    inputs: { wage: money('Monthly basic + DA', 60_000, { min: 1 }), own: pct('Your contribution', 12, { min: 0 }), er: pct('Employer contribution', 12), eps: flag('Employer share funds the pension scheme (EPS)', true), ceiling: money('EPS wage ceiling', 25_000), raise: pct('Yearly raise', 7, { max: 50, step: 0.5 }), rate: pct('EPF interest rate', 8.25, { max: 20, step: 0.05, help: '8.25% was declared for 2025-26.' }), age: int('Age', 27, { min: 18, max: 57 }), retire: int('Retirement age', 58, { min: 19, max: 60 }), balance: money('Current balance', 2 * lakh), inflation: pct('Inflation', 5, { max: 30, step: 0.5 }) },
+    inputs: { wage: money('Monthly basic + DA', 60_000, { min: 1 }), own: pct('Your contribution', 12, { min: 0 }), er: pct('Employer contribution', 12), eps: flag('Employer share funds the pension scheme (EPS)', true, { help: 'Leave on if you joined while your basic wage was within the ceiling, or before September 2014. If you first join on a higher wage you are not a member: turn it off, and the whole employer share goes to EPF.' }), ceiling: money('EPS wage ceiling', 25_000), raise: pct('Yearly raise', 7, { max: 50, step: 0.5 }), rate: pct('EPF interest rate', 8.25, { max: 20, step: 0.05, help: '8.25% was declared for 2025-26.' }), age: int('Age', 27, { min: 18, max: 57 }), retire: int('Retirement age', 58, { min: 19, max: 60 }), balance: money('Current balance', 2 * lakh), inflation: pct('Inflation', 5, { max: 30, step: 0.5 }) },
     presets: [{ name: 'Extra voluntary saving (VPF)', values: { own: 20 } }],
     compute: (v) => {
       if (v.retire <= v.age) throw new InputError('Retirement age must be above your current age.', 'retire');
@@ -251,14 +263,14 @@ export const regional = [
       const taxed = Math.max(0, (v.wage * v.own * 12) / 100 - 2.5 * lakh);
       return {
         headline: m('bal', `EPF balance at ${v.retire}`, x, 'money0'),
-        metrics: [m('real', 'In today’s money', x / (1 + v.inflation / 100) ** span, 'money0'), m('mine', 'Your contributions', mine, 'money0'), m('er', 'Employer to EPF', theirs, 'money0'), m('eps', 'Employer to pension (EPS)', pension, 'money0', 'Pays a pension, not a lump sum'), m('int', 'Interest', interest, 'money0'), m('month', 'Going into EPF each month now', (list[0][2] + list[0][3]) / 12, 'money0')],
+        metrics: [m('real', 'In today’s money', x / (1 + v.inflation / 100) ** span, 'money0'), m('mine', 'Your contributions', mine, 'money0'), m('er', 'Employer to EPF', theirs, 'money0'), m('eps', 'Employer to pension (EPS)', pension, 'money0', v.eps ? 'Pays a pension, not a lump sum' : 'You are not a member'), m('int', 'Interest', interest, 'money0'), m('month', 'Going into EPF each month now', (list[0][2] + list[0][3]) / 12, 'money0')],
         charts: [{ type: 'line', title: 'Balance by age', x: { label: 'Age', format: 'int' }, y: { label: 'Balance', format: 'money0', zero: true }, series: [{ name: 'EPF balance', points: [[v.age, v.balance], ...list.map((q): [number, number] => [q[0], q[6]])] }] }],
         tables: [{ title: 'Year by year', columns: [{ label: 'Age', format: 'int' }, { label: 'Monthly wage', format: 'money0' }, { label: 'You', format: 'money0' }, { label: 'Employer to EPF', format: 'money0' }, { label: 'To EPS', format: 'money0' }, { label: 'Interest', format: 'money0' }, { label: 'Balance', format: 'money0' }], rows: list }],
         warnings: taxed > 0 ? ['Your own contribution is above ₹2.5 lakh a year. Interest on the part above that is taxable.'] : [],
       };
     },
     formulas: [{ name: 'EPS share', expr: '8.33% × min(wage, ceiling)' }, { name: 'Employer to EPF', expr: 'Employer share - EPS share' }],
-    insights: ['Calculators that put the whole employer 12% into EPF overstate the balance. Part of it goes to the pension scheme.', 'Transfer the account when you change jobs. Withdrawing resets decades of compounding.'],
+    insights: ['Calculators that put the whole employer 12% into EPF overstate the balance of a pension scheme member. They are right for someone who first joins on a basic wage above the ceiling, who gets a larger balance and no pension.', 'Transfer the account when you change jobs. Withdrawing resets decades of compounding.'],
     assumptions: ['One interest rate throughout. Interest accrues monthly and is credited yearly.', 'Pension scheme contributions stop at 58. From then on the whole employer share goes to EPF.', 'The higher ceiling took effect on 17 September 2026; earlier service used ₹15,000.'],
     sources: [{ label: 'EPF wage ceiling raised to ₹25,000', url: 'https://www.caclubindia.com/articles/epf-wage-ceiling-increased-to-rs-25000-from-rs-15000-new-rules-from-17th-september-2026-56352.asp' }, { label: 'PIB: Central Board of Trustees recommends 8.25% for 2025-26', url: 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=2234502&reg=48&lang=2' }],
   }),
@@ -266,7 +278,7 @@ export const regional = [
   define({
     slug: 'elss-tax-saver',
     about: 'Projects an Indian equity-linked savings scheme with its 3-year lock-in, the tax saved going in, and the tax due coming out.',
-    inputs: { mode: choice('Invest', 'monthly', { monthly: 'Every month (SIP)', yearly: 'Every year', once: 'Once' }), amount: money('Amount each time', 12_500, { min: 500 }), start: date('First investment', '2027-01-05'), t: years('Years', 15, { min: 3, max: 50, integer: true }), ret: pct('Expected return', 11, { min: -20, max: 50, step: 0.5 }), regime: choice('Tax regime', 'old', { old: 'Old (deduction allowed)', new: 'New (no deduction)' }), slab: pct('Tax slab', 30, { max: 45, when: (v) => v.regime === 'old' }), used: money('Section 123 limit already used', 0, { max: 1.5 * lakh, when: (v) => v.regime === 'old' }), cg: pct('Long-term gains tax', 12.5, { step: 0.5 }), free: money('Yearly tax-free gain', 1.25 * lakh) },
+    inputs: { mode: choice('Invest', 'monthly', { monthly: 'Every month (SIP)', yearly: 'Every year', once: 'Once' }), amount: money('Amount each time', 12_500, { min: 500 }), start: date('First investment', '2027-01-05'), t: years('Years', 15, { min: 3, max: 50, integer: true }), ret: pct('Expected return', 11, { min: -20, max: 50, step: 0.5 }), regime: choice('Tax regime', 'old', { old: 'Old (deduction allowed)', new: 'New (no deduction)' }), slab: pct('Tax slab', 30, { max: 45, when: (v) => v.regime === 'old' }), used: money('Section 123 limit already used', 0, { max: 1.5 * lakh, when: (v) => v.regime === 'old' }), cg: pct('Long-term gains tax', 12.5, { step: 0.5, help: 'Before the 4% cess, which is added.' }), free: money('Yearly tax-free gain', 1.25 * lakh) },
     presets: [{ name: 'One-time ₹1.5 lakh', values: { mode: 'once', amount: 1.5 * lakh } }, { name: 'New regime', values: { regime: 'new' } }],
     compute: (v) => {
       const gap = v.mode === 'monthly' ? 1 : v.mode === 'yearly' ? 12 : 0;
@@ -276,7 +288,7 @@ export const regional = [
       const value = (at: number) => range(0, count - 1).reduce((t, k) => (k * gap < at || (at === 0 && k === 0) ? t + v.amount * g ** (at - k * gap) : t), 0);
       const final = value(months);
       const paid = v.amount * count;
-      const tax = (Math.max(0, final - paid - v.free) * v.cg) / 100;
+      const tax = (Math.max(0, final - paid - v.free) * v.cg * 1.04) / 100;
       const yearly = v.mode === 'monthly' ? v.amount * 12 : v.amount;
       const room = Math.max(0, 1.5 * lakh - v.used);
       const saved = v.regime === 'old' ? (Math.min(yearly, room) * v.slab * 1.04) / 100 : 0;
@@ -286,7 +298,7 @@ export const regional = [
       const last = addMonths(v.start, (count - 1) * gap);
       return {
         headline: m('net', 'Value after tax', final - tax, 'money0'),
-        metrics: [m('final', 'Value before tax', final, 'money0'), m('paid', 'Total invested', paid, 'money0'), m('tax', 'Tax on the gain', tax, 'money0', 'If sold all at once'), m('saved', 'Tax saved each year', saved, 'money0', 'With 4% cess'), m('all', 'Tax saved in total', saved * years, 'money0'), m('irr', 'Return including the tax saving', xirr(flows), 'pct'), m('first', 'First units unlock', addMonths(v.start, 36), 'num'), m('last', 'Last units unlock', addMonths(last, 36), 'num')],
+        metrics: [m('final', 'Value before tax', final, 'money0'), m('paid', 'Total invested', paid, 'money0'), m('tax', 'Tax on the gain', tax, 'money0', 'If sold all at once, with 4% cess'), m('saved', v.mode === 'once' ? 'Tax saved in the first year' : 'Tax saved each year', saved, 'money0', 'With 4% cess'), m('all', 'Tax saved in total', saved * years, 'money0'), m('irr', 'Return including the tax saving', xirr(flows), 'pct'), m('first', 'First units unlock', addMonths(v.start, 36), 'num'), m('last', 'Last units unlock', addMonths(last, 36), 'num')],
         ...(v.regime === 'new' ? { verdict: { tone: 'warn' as const, title: 'No deduction in the new regime', text: 'Without it, a plain index fund does the same job with no lock-in.' } } : {}),
         charts: [{ type: 'line', title: 'Invested against value', x: { label: 'Years', format: 'num' }, y: { label: 'Amount', format: 'money0', zero: true }, series: [{ name: 'Value', points: range(0, Math.round(v.t)).map((y) => [y, value(y * 12)]) }, { name: 'Invested', points: range(0, Math.round(v.t)).map((y) => [y, v.amount * Math.min(count, v.mode === 'once' ? 1 : v.mode === 'monthly' ? Math.max(1, y * 12) : Math.max(1, y))]) }] }],
         warnings: v.regime === 'old' && yearly > room ? [`Only ${n(room)} a year qualifies for the deduction.`] : [],
@@ -294,7 +306,7 @@ export const regional = [
     },
     formulas: [{ name: 'Tax saved', expr: 'min(invested, ₹1.5 lakh) × slab × 1.04' }],
     insights: ['In a monthly plan every installment has its own 3-year lock. Money invested in year three unlocks in year six.', 'You can sell enough each year to use the tax-free allowance and reinvest, which lowers the final bill.'],
-    assumptions: ['A steady return. Equity funds do not deliver one, so treat this as a midpoint.', 'Section 123 of the Income-tax Act 2025 replaced section 80C from April 2026 with the same ₹1.5 lakh limit.'],
+    assumptions: ['A steady return. Equity funds do not deliver one, so treat this as a midpoint.', 'The final value, tax, and return count every unit as sold on the last day. In a monthly or yearly plan, units from the last three years would still be locked then.', 'Section 123 of the Income-tax Act 2025 replaced section 80C from April 2026 with the same ₹1.5 lakh limit.'],
     sources: [{ label: 'Income Tax Department: section 123', url: 'https://www.incometaxindia.gov.in/w/section-123-92' }],
   }),
 
@@ -325,8 +337,8 @@ export const regional = [
       const per = { year: 'a year', month: 'a month', deal: 'per payment' }[rule.per];
       return {
         headline: m('tds', 'Tax to deduct', tax, 'money0'),
-        metrics: [m('net', 'Pay the recipient', v.amount - tax, 'money0'), m('rate', 'Rate', due ? rate / 100 : 0, 'pct', v.pan ? undefined : 'Higher rate because no PAN was given'), m('base', 'Amount taxed', base, 'money0'), m('limit', 'Limit', limit === 0 ? 'None' : limit, 'money0', covered ? per + (rule.single ? `, or ${n(rule.single)} in one payment` : '') + (rule.only ? `, ${rule.only.label}` : '') : `The limit covers ${rule.only?.label}`), m('left', 'Room before the limit', Math.max(0, limit - total), 'money0'), m('sec', 'Section', v.kind === 'epf' ? '392(7)' : '393', 'num', `Section ${rule.old} in the 1961 Act`)],
-        verdict: due ? { tone: 'warn', title: 'Deduct tax', text: unsure ? 'This payment crosses the yearly limit, so earlier payments that were not taxed yet are taxed now as well. The amount shown assumes that none of them was.' : base > v.amount ? 'This payment crosses the yearly limit, so tax on the earlier payments is due now as well.' : 'Deposit it by the 7th of next month (30 April for March).' } : { tone: 'good', title: 'No deduction', text: 'The payment is within the limit.' },
+        metrics: [m('net', 'Pay the recipient', v.amount - tax, 'money0'), m('rate', 'Rate', due ? rate / 100 : 0, 'pct', due && !v.pan && rate > chosen ? 'Higher rate because no PAN was given' : undefined), m('base', 'Amount taxed', base, 'money0'), m('limit', 'Limit', limit === 0 ? 'None' : limit, 'money0', covered ? per + (rule.single ? `, or ${n(rule.single)} in one payment` : '') + (rule.only ? `, ${rule.only.label}` : '') : `The limit covers ${rule.only?.label}`), m('left', 'Room before the limit', Math.max(0, limit - total), 'money0'), m('sec', 'Section', v.kind === 'epf' ? '392(7)' : '393', 'num', `Section ${rule.old} in the 1961 Act`)],
+        verdict: due && tax === 0 ? { tone: 'neutral', title: 'Nothing to deduct', text: `${limit > 0 ? 'The limit has been passed' : 'There is no limit'}, but the tax on this payment rounds to zero.` } : due ? { tone: 'warn', title: 'Deduct tax', text: unsure ? 'This payment crosses the yearly limit, so earlier payments that were not taxed yet are taxed now as well. The amount shown assumes that none of them was.' : base > v.amount ? 'This payment crosses the yearly limit, so tax on the earlier payments is due now as well.' : 'Deposit it by the 7th of next month (30 April for March).' } : { tone: 'good', title: 'No deduction', text: 'The payment is within the limit.' },
         tables: [{ title: 'Rates and limits for residents, 2026-27', columns: [{ label: 'Payment' }, { label: 'Old section' }, { label: 'Individual' }, { label: 'Company' }, { label: 'Limit' }], rows: Object.values<TdsRule>(TDS).map((x) => [x.label, x.old, `${x.rate[0]}%`, `${x.rate[1]}%`, x.limit === 0 ? 'None' : `${new Intl.NumberFormat('en-IN').format(x.limit)} ${{ year: 'a year', month: 'a month', deal: 'per payment' }[x.per]}${x.only ? `, ${x.only.label}` : ''}`]), highlight: [Object.keys(TDS).indexOf(v.kind)] }],
         warnings: [...(unsure ? [`Subtract any tax you already deducted on an earlier bill above ${n(rule.single!)}: a bill over that limit is taxed when it is paid.`] : []), ...(tax > v.amount ? ['The tax due is larger than this payment because of earlier payments. Recover the rest from the recipient.'] : [])],
       };

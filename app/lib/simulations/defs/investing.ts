@@ -4,6 +4,7 @@ import { addMonths, annuityPv, daysBetween, xirr, xnpv } from '../math/finance';
 import { normalSampler } from '../math/random';
 import { normInv } from '../math/stats';
 import { InputError, define } from '../types';
+import { near } from './shared';
 
 const COMPOUNDING = { 1: 'Annually', 2: 'Semiannually', 4: 'Quarterly', 12: 'Monthly', 365: 'Daily' };
 
@@ -16,9 +17,10 @@ export const investing = [
     compute: (v) => {
       const g = (v.end / v.start) ** (1 / v.t) - 1;
       const real = (1 + g) / (1 + v.inflation / 100) - 1;
+      const avg = (v.end / v.start - 1) / v.t;
       return {
         headline: m('cagr', 'Compound annual growth rate', g, 'pct'),
-        metrics: [m('real', 'After inflation', real, 'pct'), m('total', 'Total growth', v.end / v.start - 1, 'pct'), m('mult', 'Multiple', v.end / v.start, 'x'), m('double', 'Years to double', g > 0 ? Math.LN2 / Math.log1p(g) : null, 'years'), m('avg', 'Simple average a year', (v.end / v.start - 1) / v.t, 'pct', 'Overstates growth because it ignores compounding')],
+        metrics: [m('real', 'After inflation', real, 'pct'), m('total', 'Total growth', v.end / v.start - 1, 'pct'), m('mult', 'Multiple', v.end / v.start, 'x'), m('double', 'Years to double', g > 0 ? Math.LN2 / Math.log1p(g) : null, 'years'), m('avg', 'Simple average a year', avg, 'pct', near(avg, g) ? 'The same as the compound rate here' : `${avg > g ? 'Overstates' : 'Understates'} growth because it ignores compounding`)],
         charts: [{ type: 'line', title: 'Steady growth path', x: { label: 'Years', format: 'num' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'At the CAGR', points: linspace(0, v.t, 41).map((t) => [t, v.start * (1 + g) ** t]) }, { name: 'In starting-year money', points: linspace(0, v.t, 41).map((t) => [t, v.start * (1 + real) ** t]) }] }],
         steps: [{ label: 'CAGR', formula: '(End / Start)^(1/years) - 1', calc: `(${n(v.end)} / ${n(v.start)})^(1/${n(v.t)}) - 1 = ${p(g)}` }],
       };
@@ -45,7 +47,7 @@ export const investing = [
       const median = at(v.t, 0.5);
       return {
         headline: m('median', 'Median value', median, 'money0'),
-        metrics: [m('lo', 'Bad case (1 in 10)', at(v.t, 0.1), 'money0'), m('hi', 'Good case (1 in 10)', at(v.t, 0.9), 'money0'), m('real', 'Median after tax, in today’s money', after(median) / (1 + v.inflation / 100) ** v.t, 'money0'), m('mean', 'Average value', mean(v.t), 'money0', 'Pulled up by rare large outcomes'), m('fees', 'Average value lost to fees', v.amount * (1 + mu) ** v.t - mean(v.t), 'money0'), m('dca', `Average if invested over ${v.months} months`, gradual, 'money0', 'Cash waiting on the side earns nothing here')],
+        metrics: [m('lo', 'Bad case (1 in 10)', at(v.t, 0.1), 'money0'), m('hi', 'Good case (1 in 10)', at(v.t, 0.9), 'money0'), m('real', 'Median after tax, in today’s money', after(median) / (1 + v.inflation / 100) ** v.t, 'money0'), m('mean', 'Average value', mean(v.t), 'money0', sigma > 0 ? 'Pulled up by rare large outcomes' : 'Equal to the median: with no volatility there is one outcome'), m('fees', 'Average value lost to fees', v.amount * (1 + mu) ** v.t - mean(v.t), 'money0'), m('dca', `Average if invested over ${v.months} months`, gradual, 'money0', 'Cash waiting on the side earns nothing here')],
         charts: [{ type: 'line', title: 'Range of outcomes', band: ['Bad case', 'Good case'], x: { label: 'Years', format: 'num' }, y: { label: 'Value', format: 'money0', zero: true }, series: [{ name: 'Median', points: ts.map((t) => [t, at(t, 0.5)]) }, { name: 'Good case', points: ts.map((t) => [t, at(t, 0.9)]) }, { name: 'Bad case', points: ts.map((t) => [t, at(t, 0.1)]) }] }],
       };
     },
@@ -67,15 +69,16 @@ export const investing = [
       const basis = v.buy * v.sold + (v.qty ? (v.fees * v.sold) / v.qty : 0);
       const proceeds = v.sell * v.sold - (v.sold ? v.fees : 0);
       const gain = proceeds - basis;
+      const even = near(proceeds, basis);
       const dividends = v.div * v.qty;
       const tax = Math.max(0, gain) * ((isLong ? v.long : v.short) / 100) + dividends * (v.long / 100);
       const net = gain + dividends - tax;
       const left = v.qty - v.sold;
       const invested = v.buy * v.qty + v.fees;
       return {
-        headline: m('gain', 'Realized gain or loss', gain, 'money', undefined, gain >= 0 ? 'good' : 'bad'),
+        headline: m('gain', 'Realized gain or loss', gain, 'money', undefined, even ? 'neutral' : gain > 0 ? 'good' : 'bad'),
         metrics: [m('pct', 'Return on shares sold', basis ? gain / basis : null, 'pct'), m('term', 'Holding period', isLong ? 'Long-term' : 'Short-term', 'num', `${n(days)} days`), m('net', 'After tax, with dividends', net, 'money'), m('tax', 'Estimated tax', tax, 'money'), m('be', 'Break-even sale price', v.sold ? (basis + v.fees) / v.sold : null, 'money'), m('left', 'Value of remaining shares', left * v.sell, 'money'), m('open', 'Unrealized gain', left * (v.sell - v.buy) - (v.fees * left) / v.qty, 'money'), m('cost', 'Total invested', invested, 'money')],
-        ...(gain < 0 ? { verdict: { tone: 'warn' as const, title: 'A deductible loss', text: 'It offsets other gains, then up to $3,000 of ordinary income a year in the US. Buying the stock back within 30 days triggers the wash sale rule and defers the loss.' } } : {}),
+        ...(gain < 0 && !even ? { verdict: { tone: 'warn' as const, title: 'A deductible loss', text: 'It offsets other gains, then up to $3,000 of ordinary income a year in the US. Buying the stock back within 30 days triggers the wash sale rule and defers the loss.' } } : {}),
         charts: [{ type: 'bridge', title: 'From proceeds to profit', format: 'money0', steps: [{ label: 'Sale proceeds', value: proceeds, total: true }, { label: 'Cost basis', value: -basis }, { label: 'Dividends', value: dividends }, { label: 'Tax', value: -tax }, { label: 'Net profit', value: net, total: true }] }],
       };
     },
@@ -92,15 +95,15 @@ export const investing = [
     compute: (v) => {
       const ratio = v.to / v.from;
       const raw = v.qty * ratio;
-      const whole = v.cash ? Math.floor(raw + 1e-9) : raw;
+      const whole = v.cash && ratio !== 1 ? Math.floor(raw + 1e-9) : raw;
       const price = v.price / ratio;
       const cash = (raw - whole) * price;
-      const reverse = ratio < 1;
+      const paid = raw - whole > 1e-9;
       const clean = Number.isInteger(ratio);
       return {
         headline: m('shares', 'Shares after', whole, 'num'),
         metrics: [m('price', 'Theoretical price after', price, 'money'), m('basis', 'Cost basis per share after', v.basis / ratio, 'money'), m('value', 'Position value', whole * price + cash, 'money', 'Unchanged by the split'), m('cash', 'Cash for fractions', cash, 'money'), m('gain', 'Unrealized gain', whole * (price - v.basis / ratio), 'money'), ...(v.strike > 0 ? [m('strike', 'Adjusted option strike', v.strike / ratio, 'money'), m('contracts', clean ? 'Contracts for each one held' : 'Shares per contract', clean ? ratio : 100 * ratio, 'num')] : [])],
-        verdict: reverse ? { tone: 'warn', title: 'A reverse split', text: 'Often done to stay above an exchange’s minimum price. It changes nothing about the business, but it is rarely a sign of health.' } : { tone: 'neutral', title: 'A forward split', text: 'More pieces of the same pie. Value, earnings yield, and ownership are unchanged.' },
+        verdict: ratio === 1 ? { tone: 'neutral', title: 'No split', text: 'One new share for each old one leaves your position as it was.' } : ratio < 1 ? { tone: 'warn', title: 'A reverse split', text: `Often done to stay above an exchange’s minimum price. It changes nothing about the business, but it is rarely a sign of health.${paid ? ' Your fraction of a share is paid in cash, so you own a smaller part of the company.' : ''}` } : { tone: 'neutral', title: 'A forward split', text: paid ? 'More pieces of the same pie. Your total value is unchanged, but your fraction of a share is paid in cash, so you own a smaller part of the company.' : 'More pieces of the same pie. Value, earnings yield, and ownership are unchanged.' },
         charts: [{ type: 'bar', title: 'Price per share', x: { label: 'Stage' }, y: { label: 'Price', format: 'money' }, categories: ['Before', 'After'], series: [{ name: 'Price', values: [v.price, price] }] }, { type: 'bar', title: 'Shares held', x: { label: 'Stage' }, y: { label: 'Shares', format: 'num' }, categories: ['Before', 'After'], series: [{ name: 'Shares', values: [v.qty, whole] }] }],
       };
     },
@@ -126,14 +129,15 @@ export const investing = [
       const end = flows.at(-1)!.date;
       const grown = (rate: number, sign: 1 | -1) => flows.reduce((t, f) => t + Math.max(0, sign * f.amount) * (1 + rate) ** (daysBetween(f.date, end) / 365), 0);
       const h = v.hurdle / 100;
+      const value = xnpv(h, flows);
       const signs = flows.filter((f) => f.amount !== 0).map((f) => Math.sign(f.amount));
       const flips = signs.slice(1).filter((s, i) => s !== signs[i]).length;
       let run = 0;
       const table = flows.map((f) => { run += f.amount; return [f.date, f.amount, run, f.amount / (1 + r) ** (daysBetween(flows[0].date, f.date) / 365)]; });
       const grid = linspace(Math.max(-0.9, r - 0.4), r + 0.4, 61);
       return {
-        headline: m('xirr', 'Annual return (XIRR)', r, 'pct', undefined, r >= h ? 'good' : 'warn'),
-        metrics: [m('gain', 'Total gain', back - paid, 'money'), m('moic', 'Multiple of money in', back / paid, 'x'), m('npv', `Present value at ${n(v.hurdle)}%`, xnpv(h, flows), 'money'), m('pme', 'Received against the same money at that rate', grown(h, 1) / grown(h, -1), 'x', 'Above 1x beats the comparison'), m('years', 'Time covered', span / 365, 'years'), m('paid', 'Total paid in', paid, 'money')],
+        headline: m('xirr', 'Annual return (XIRR)', r, 'pct', signs[0] > 0 && flips === 1 ? 'You received money first, so this is what it cost you' : undefined, near(paid + value, paid) ? 'neutral' : value > 0 ? 'good' : 'warn'),
+        metrics: [m('gain', 'Total gain', back - paid, 'money'), m('moic', 'Multiple of money in', back / paid, 'x'), m('npv', `Present value at ${n(v.hurdle)}%`, value, 'money'), m('pme', 'Received against the same money at that rate', grown(h, 1) / grown(h, -1), 'x', 'Above 1x beats the comparison'), m('years', 'Time covered', span / 365, 'years'), m('paid', 'Total paid in', paid, 'money')],
         charts: [{ type: 'bar', title: 'Cash flows', x: { label: 'Date' }, y: { label: 'Amount', format: 'money0' }, categories: flows.map((f) => f.date), series: [{ name: 'Cash flow', values: flows.map((f) => f.amount) }] }, { type: 'line', title: 'Present value against the discount rate', x: { label: 'Rate', format: 'pct' }, y: { label: 'Present value', format: 'money0' }, series: [{ name: 'Present value', points: grid.map((x) => [x, xnpv(x, flows)]) }], refs: [{ axis: 'y', value: 0, label: 'Zero' }] }],
         tables: [{ title: 'Schedule', columns: [{ label: 'Date' }, { label: 'Amount', format: 'money' }, { label: 'Running total', format: 'money' }, { label: 'Discounted at XIRR', format: 'money' }], rows: table }],
         warnings: flips > 1 ? ['The flows change direction more than once, so more than one rate can solve the equation. This shows the one closest to zero.'] : [],
@@ -162,15 +166,18 @@ export const investing = [
       const paid = equity + v.comm * v.qty;
       const [im, mm] = [v.initial / 100, v.maint / 100];
       const call = long ? (v.price * (1 - im)) / (1 - mm) : (v.price * (1 + im)) / (1 + mm);
-      const hit = long ? v.close <= call : v.close >= call;
+      const owned = long && v.initial === 100; // nothing borrowed, so nothing to call
+      const hit = !owned && (long ? v.close <= call : v.close >= call);
+      const even = v.price - v.div + (sign * (interest + fees)) / v.qty;
+      const made = profit(v.close);
       const left = equity + sign * (v.close - v.price) * v.qty;
       const plain = long ? (v.close - v.price + v.div) / v.price : null;
       const xs = linspace(v.price * 0.4, v.price * 1.6, 61);
       return {
-        headline: m('roe', 'Return on your money', profit(v.close) / paid, 'pct', undefined, profit(v.close) >= 0 ? 'good' : 'bad'),
-        metrics: [m('profit', 'Profit or loss', profit(v.close), 'money'), m('call', 'Margin call price', call, 'money', `${p(call / v.price - 1)} from the opening price`), m('lev', 'Leverage', value / equity, 'x'), ...(plain !== null ? [m('plain', 'Return without leverage', plain, 'pct')] : []), m('equity', 'Your money in', paid, 'money'), m('int', 'Margin interest', interest, 'money'), m('be', 'Break-even price', v.price - v.div + (sign * (interest + fees)) / v.qty, 'money'), m('now', 'Margin at the closing price', v.close > 0 ? left / (v.close * v.qty) : null, 'pct')],
-        verdict: hit ? { tone: 'bad', title: 'Margin call', text: `You must add ${n(Math.max(0, v.initial / 100 * v.close * v.qty - left), 0)} to get back to the initial margin, or the broker can sell without asking.` } : { tone: 'good', title: 'No margin call at this price', text: v.close > 0 ? `The price can still move ${p(Math.abs(call / v.close - 1))} against you.` : 'The shares are worthless, so the short has made all it can.' },
-        charts: [{ type: 'line', title: 'Return on your money against the closing price', zones: true, x: { label: 'Closing price', format: 'money' }, y: { label: 'Return', format: 'pct' }, series: [{ name: long ? 'On margin' : 'Short sale', points: xs.map((x) => [x, profit(x) / paid]) }, ...(long ? [{ name: 'Fully paid', points: xs.map((x): [number, number] => [x, (x - v.price + v.div) / v.price]) }] : [])], refs: [{ axis: 'x', value: call, label: 'Margin call' }, { axis: 'y', value: 0, label: 'Break even' }] }],
+        headline: m('roe', 'Return on your money', made / paid, 'pct', undefined, near(paid + made, paid) ? 'neutral' : made > 0 ? 'good' : 'bad'),
+        metrics: [m('profit', 'Profit or loss', made, 'money'), m('call', 'Margin call price', owned ? null : call, 'money', owned ? 'None: the shares are fully paid' : `${p(call / v.price - 1)} from the opening price`), m('lev', 'Leverage', value / equity, 'x'), ...(plain !== null ? [m('plain', 'Return without leverage', plain, 'pct')] : []), m('equity', 'Your money in', paid, 'money'), m('int', 'Margin interest', interest, 'money'), m('be', 'Break-even price', even < 0 ? null : even, 'money', even < 0 ? (long ? 'None: dividends alone cover the cost' : 'None: it loses at any price') : undefined), m('now', 'Margin at the closing price', v.close > 0 ? left / (v.close * v.qty) : null, 'pct')],
+        verdict: hit ? { tone: 'bad', title: 'Margin call', text: `You must add ${n(Math.max(0, v.initial / 100 * v.close * v.qty - left), 0)} to get back to the initial margin, or the broker can close the position without asking.` } : owned ? { tone: 'neutral', title: 'No loan, so no margin call', text: 'You paid for the shares in full.' } : { tone: 'good', title: 'No margin call at this price', text: v.close > 0 ? `The price can still move ${p(Math.abs(call / v.close - 1))} against you.` : `The shares are worthless, so the price can fall no further.${made < 0 ? ' Dividends and costs still leave a loss.' : ''}` },
+        charts: [{ type: 'line', title: 'Return on your money against the closing price', zones: true, x: { label: 'Closing price', format: 'money' }, y: { label: 'Return', format: 'pct' }, series: [{ name: long ? 'On margin' : 'Short sale', points: xs.map((x) => [x, profit(x) / paid]) }, ...(long ? [{ name: 'Fully paid', points: xs.map((x): [number, number] => [x, (x - v.price + v.div) / v.price]) }] : [])], refs: [...(owned ? [] : [{ axis: 'x' as const, value: call, label: 'Margin call' }]), { axis: 'y', value: 0, label: 'Break even' }] }],
       };
     },
     formulas: [{ name: 'Margin call, long', expr: 'P₀ (1 - IM) / (1 - MM)' }, { name: 'Margin call, short', expr: 'P₀ (1 + IM) / (1 + MM)' }],
@@ -196,7 +203,7 @@ export const investing = [
       const saved = v.amount * (1 + v.alt / 100) ** early;
       return {
         headline: m('final', 'Value at maturity', final, 'money'),
-        metrics: [m('int', 'Interest earned', interest, 'money'), m('apy', 'APY', (1 + v.rate / 100 / k) ** k - 1, 'pct'), m('simple', 'Interest if it were simple', simple(years) - v.amount, 'money'), m('extra', 'Gain from compounding', final - simple(years), 'money'), m('tax', 'After-tax interest', interest * (1 - v.tax / 100), 'money'), m('early', matured ? 'Value withdrawn at maturity' : `Value if withdrawn after ${v.out} months`, kept, 'money', matured ? 'The CD has matured by then, so there is no penalty' : undefined), m('vs', matured ? 'Held to maturity against savings' : 'Early withdrawal against savings', kept - saved, 'money', undefined, kept >= saved ? 'good' : 'warn')],
+        metrics: [m('int', 'Interest earned', interest, 'money'), m('apy', 'APY', (1 + v.rate / 100 / k) ** k - 1, 'pct'), m('simple', 'Interest if it were simple', simple(years) - v.amount, 'money'), m('extra', 'Difference from simple interest', final - simple(years), 'money'), m('tax', 'After-tax interest', interest * (1 - v.tax / 100), 'money'), m('early', matured ? 'Value withdrawn at maturity' : `Value if withdrawn after ${v.out} months`, kept, 'money', matured ? 'The CD has matured by then, so there is no penalty' : undefined), m('vs', matured ? 'Held to maturity against savings' : 'Early withdrawal against savings', kept - saved, 'money', undefined, near(kept, saved) ? 'neutral' : kept > saved ? 'good' : 'warn')],
         charts: [{ type: 'line', title: 'Growth to maturity', x: { label: 'Months', format: 'num' }, y: { label: 'Balance', format: 'money0' }, series: [{ name: 'Compound', points: linspace(0, years, 41).map((t) => [t * 12, grow(t)]) }, { name: 'Simple', points: linspace(0, years, 41).map((t) => [t * 12, simple(t)]) }, { name: 'Savings account', points: linspace(0, years, 41).map((t) => [t * 12, v.amount * (1 + v.alt / 100) ** t]) }] }],
       };
     },
@@ -228,10 +235,11 @@ export const investing = [
         table.push([year, open, single - open, single, positions.reduce((t, q) => t + q.value, 0), interest, due]);
       }
       const ladder = positions.reduce((t, q) => t + q.value, 0);
+      const yearly = rungs.length === horizon; // a rung for every year
       const roll = range(0, horizon - 1).reduce((x, y) => x * (1 + rateAt(rungs[0].rate, y)), v.amount);
       return {
         headline: m('ladder', `Ladder value after ${horizon} years`, ladder, 'money'),
-        metrics: [m('single', 'One long CD', single, 'money'), m('roll', `Rolling the ${rungs[0].years}-year CD`, rungs[0].years === 1 ? roll : null, 'money', rungs[0].years === 1 ? undefined : 'Needs a 1-year rate'), m('diff', 'Ladder against one long CD', ladder - single, 'money'), m('avail', 'Comes due every year', `About ${p(1 / rungs.length, 0)}`, 'num'), m('avg', 'Average starting APY', rungs.reduce((t, r) => t + r.rate, 0) / rungs.length, 'pct')],
+        metrics: [m('single', 'One long CD', single, 'money'), m('roll', `Rolling the ${rungs[0].years}-year CD`, rungs[0].years === 1 ? roll : null, 'money', rungs[0].years === 1 ? undefined : 'Needs a 1-year rate'), m('diff', 'Ladder against one long CD', ladder - single, 'money'), m('avail', yearly ? 'Comes due every year' : 'Starting share of each rung', `About ${p(1 / rungs.length, 0)}`, 'num', yearly ? undefined : 'In some years nothing comes due'), m('avg', 'Average starting APY', rungs.reduce((t, r) => t + r.rate, 0) / rungs.length, 'pct')],
         charts: [{ type: 'line', title: 'Ladder against one long CD', x: { label: 'Year', format: 'int' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'Ladder', points: [[0, v.amount], ...table.map((r): [number, number] => [r[0] as number, r[4] as number])] }, { name: 'One long CD', points: [[0, v.amount], ...table.map((r): [number, number] => [r[0] as number, r[3] as number])] }] }],
         tables: [{ title: 'Year by year', columns: [{ label: 'Year', format: 'int' }, { label: 'Long CD opening', format: 'money' }, { label: 'Interest', format: 'money' }, { label: 'Long CD closing', format: 'money' }, { label: 'Ladder value', format: 'money' }, { label: 'Ladder interest', format: 'money' }, { label: 'Ladder maturing', format: 'money' }], rows: table }],
       };
@@ -243,7 +251,7 @@ export const investing = [
 
   define({
     slug: 'retirement-income',
-    about: 'Projects savings to retirement, finds the income they can support, and stress-tests the plan with thousands of random market histories.',
+    about: 'Projects savings to retirement, finds the income they can support, and stress-tests the plan with 1,000 random market histories.',
     inputs: { age: int('Current age', 35, { min: 16, max: 90, group: 'You' }), retire: int('Retirement age', 65, { min: 17, max: 95, group: 'You' }), until: int('Plan until age', 93, { min: 30, max: 115, group: 'You' }), saved: money('Saved so far', 120_000, { group: 'You' }), add: money('Saved each year', 18_000, { group: 'You' }), growth: pct('Raise savings each year by', 3, { max: 50, step: 0.5, group: 'You' }), spend: money('Spending wanted in retirement, today’s money', 70_000, { group: 'Retirement' }), other: money('Social Security or pension, today’s money', 28_000, { group: 'Retirement' }), pre: pct('Return before retirement', 6.5, { min: -10, max: 50, step: 0.25, group: 'Markets' }), post: pct('Return in retirement', 5, { min: -10, max: 50, step: 0.25, group: 'Markets' }), vol: pct('Volatility', 11, { max: 100, group: 'Markets' }), inflation: pct('Inflation', 2.5, { min: -5, max: 50, step: 0.25, group: 'Markets' }), tax: pct('Tax on withdrawals', 14, { max: 70, group: 'Retirement' }), seed: int('Random seed', 12, { max: 1e9, group: 'Markets' }) },
     presets: [{ name: 'Late starter', values: { age: 50, saved: 60_000, add: 30_000 } }, { name: 'Retire at 50', values: { age: 30, retire: 50, saved: 200_000, add: 60_000, spend: 55_000, other: 15_000 } }],
     heavy: true,
@@ -303,13 +311,14 @@ export const investing = [
       for (let y = 1; y <= v.t; y++) { f = f * (1 + v.ret / 100) + v.save; h *= 1 + v.house / 100; d = Math.max(0, d - v.pay); path.push([y, f + h + v.other, d, f + h + v.other - d]); }
       const months = v.cash / v.spend;
       const million = path.find((r) => r[3] >= 1e6)?.[0];
-      const health = (value: number | null, good: (x: number) => boolean) => (value === null ? '-' : good(value) ? 'Healthy' : 'Needs attention');
-      const ratios: [string, number | null, 'num2' | 'pct', string, (x: number) => boolean][] = [['Months of spending in cash', months, 'num2', '3 to 6', (x) => x >= 3], ['Debt / assets', assets ? debts / assets : null, 'pct', 'Below 50%', (x) => x < 0.5], ['Cash / short-term debt', v.cards ? v.cash / v.cards : null, 'num2', 'Above 1', (x) => x > 1], ['Property share of assets', assets ? (v.home + v.estate) / assets : null, 'pct', 'Below 60%', (x) => x < 0.6], ['Investable share of net worth', net > 0 ? (v.cash + v.invest + v.retire) / net : null, 'pct', 'Above 50%', (x) => x > 0.5]];
+      // Adds digits while rounding would put a value on the limit it is judged by.
+      const show = (value: number, format: 'num2' | 'pct', limit: number) => { let d = format === 'pct' ? 0 : 1; const text = () => (format === 'pct' ? p(value, d) : n(value, d)); while (d < 8 && value !== limit && text() === (format === 'pct' ? p(limit, d) : n(limit, d))) d++; return text(); };
+      const ratios: [string, number | null, 'num2' | 'pct', string, number, (x: number) => boolean][] = [['Months of spending in cash', months, 'num2', 'At least 3', 3, (x) => x >= 3], ['Debt / assets', assets ? debts / assets : null, 'pct', 'Below 50%', 0.5, (x) => x < 0.5], ['Cash / short-term debt', v.cards ? v.cash / v.cards : null, 'num2', 'Above 1', 1, (x) => x > 1], ['Property share of assets', assets ? (v.home + v.estate) / assets : null, 'pct', 'Below 60%', 0.6, (x) => x < 0.6], ['Investable share of net worth', net > 0 ? (v.cash + v.invest + v.retire) / net : null, 'pct', 'Above 50%', 0.5, (x) => x > 0.5]];
       return {
-        headline: m('net', 'Net worth', net, 'money0', undefined, net >= 0 ? 'good' : 'bad'),
+        headline: m('net', 'Net worth', net, 'money0', undefined, near(assets, debts) ? 'neutral' : net > 0 ? 'good' : 'bad'),
         metrics: [m('assets', 'Total assets', assets, 'money0'), m('debts', 'Total debts', debts, 'money0'), m('future', `In ${v.t} years`, path.at(-1)![3], 'money0'), m('months', 'Emergency fund', months, 'months', undefined, months >= 3 ? 'good' : 'warn'), m('home', 'Home equity', v.home - v.mortgage, 'money0'), m('mil', 'Reaches 1,000,000', million === undefined ? 'Not within the plan' : million === 0 ? 'Already there' : `In ${million} years`, 'num')],
         charts: [{ type: 'split', title: 'What you own', format: 'money0', parts: [{ label: 'Cash', value: v.cash }, { label: 'Investments', value: v.invest }, { label: 'Retirement', value: v.retire }, { label: 'Property', value: v.home + v.estate }, { label: 'Other', value: v.other }] }, { type: 'line', title: 'Projection', x: { label: 'Years from now', format: 'int' }, y: { label: 'Amount', format: 'money0' }, series: [{ name: 'Net worth', points: path.map((r) => [r[0], r[3]]) }, { name: 'Assets', points: path.map((r) => [r[0], r[1]]) }, { name: 'Debts', points: path.map((r) => [r[0], r[2]]) }] }],
-        tables: [{ title: 'Health check', columns: [{ label: 'Ratio' }, { label: 'You' }, { label: 'Guide' }, { label: 'Status' }], rows: ratios.map(([label, value, format, guide, good]) => [label, value === null ? '-' : format === 'pct' ? p(value, 0) : n(value, 1), guide, health(value, good)]) }],
+        tables: [{ title: 'Health check', columns: [{ label: 'Ratio' }, { label: 'You' }, { label: 'Guide' }, { label: 'Status' }], rows: ratios.map(([label, value, format, guide, limit, good]) => [label, value === null ? '-' : show(value, format, limit), guide, value === null ? '-' : good(value) ? 'Healthy' : 'Needs attention']) }],
       };
     },
     formulas: [{ name: 'Net worth', expr: 'Assets - Debts' }],

@@ -2,6 +2,7 @@ import { choice, flag, int, money, num, pct } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
 import { amortize, byYear, irr, payment, type LoanRow } from '../math/finance';
 import { InputError, define, type Table } from '../types';
+import { near } from './shared';
 
 const FREQ: Record<string, string> = { 12: 'Monthly', 26: 'Every two weeks', 4: 'Quarterly', 2: 'Semiannual', 1: 'Annual' };
 const total = (list: LoanRow[], key: 'interest' | 'extra' | 'payment') => list.reduce((t, r) => t + r[key], 0);
@@ -57,6 +58,8 @@ export const loans = [
       const [front, back] = [house / income, (house + v.debts) / income];
       const pointsCost = (loan * v.points) / 100;
       const saving = payment(loan, v.rate / 1200, count) - pi;
+      // A cost is recovered only if the loan lasts long enough to save that much.
+      const pointsPay = v.points > 0 && saving > 0 && total(amortize(loan, v.rate / 1200, count, () => v.extra), 'interest') - total(list, 'interest') >= pointsCost;
       const at = Math.min(v.when, list.length);
       const balance = list[at - 1].closing;
       // Both loans pay the same extra and end on the same date, so only the
@@ -69,7 +72,7 @@ export const loans = [
       const refiInterest = balance > 0 ? total(rest, 'interest') - total(amortize(balance, v.refi / 1200, rest.length, undefined, fresh), 'interest') - v.cost : 0;
       return {
         headline: m('all', 'Monthly housing payment', house, 'money', 'Before any extra principal'),
-        metrics: [m('pi', 'Principal and interest', pi, 'money'), m('loan', 'Loan amount', loan, 'money0'), m('cash', 'Cash needed for down payment and points', v.price - loan + pointsCost, 'money0'), m('int', 'Total interest', total(list, 'interest'), 'money0'), m('pmiend', 'PMI can end after', v.down < 20 ? drop : 0, 'months', v.down < 20 ? 'When the balance reaches 80% of the price' : 'Not required at 20% down'), m('front', 'Housing share of income', front, 'pct', 'Lenders like 28% or less', front > 0.28 ? 'warn' : 'good'), m('back', 'Total debt share of income', back, 'pct', 'Many programs stop at 43% to 50%', back > 0.43 ? 'bad' : back > 0.36 ? 'warn' : 'good'), ...(v.points > 0 ? [m('pt', 'Points break even after', saving > 0 ? pointsCost / saving : null, 'months')] : []), m('refi', 'Refinance saves a month', refiSave, 'money'), m('rbe', 'Refinance breaks even after', refiSave > 0 ? v.cost / refiSave : null, 'months'), m('rnet', 'Refinance lifetime saving, net', refiInterest, 'money0', 'Same payoff date, after costs')],
+        metrics: [m('pi', 'Principal and interest', pi, 'money'), m('loan', 'Loan amount', loan, 'money0'), m('cash', 'Cash needed for down payment and points', v.price - loan + pointsCost, 'money0'), m('int', 'Total interest', total(list, 'interest'), 'money0'), m('pmiend', 'PMI can end after', v.down < 20 ? drop : 0, 'months', v.down < 20 ? 'When the balance reaches 80% of the price' : 'Not required at 20% down'), m('front', 'Housing share of income', front, 'pct', 'Lenders like 28% or less', front > 0.28 ? 'warn' : 'good'), m('back', 'Total debt share of income', back, 'pct', 'Many programs stop at 43% to 50%', back > 0.43 ? 'bad' : back > 0.36 ? 'warn' : 'good'), ...(v.points > 0 ? [m('pt', 'Points break even after', pointsPay ? pointsCost / saving : null, 'months', pointsPay ? undefined : 'Never: the loan ends before the points pay off')] : []), m('refi', 'Monthly saving from refinancing', refiSave, 'money', refiSave < 0 ? 'Negative: the new payment is higher' : undefined), m('rbe', 'Refinance breaks even after', refiSave > 0 && refiInterest >= 0 ? v.cost / refiSave : null, 'months', v.cost > 0 && (refiSave <= 0 || refiInterest < 0) ? 'Never: the loan ends before the cost is recovered' : undefined), m('rnet', 'Lifetime saving from refinancing, net', refiInterest, 'money0', refiInterest < 0 ? 'Negative: refinancing costs more overall' : 'Same payoff date, after costs')],
         charts: [{ type: 'split', title: 'Where the monthly payment goes', format: 'money', parts: [{ label: 'Principal', value: list[0].principal }, { label: 'Interest', value: list[0].interest }, { label: 'Property tax', value: tax }, { label: 'Insurance', value: v.ins / 12 }, { label: 'PMI and HOA', value: pmi0 + v.hoa }] }, splitChart(list, 12)],
         tables: [scheduleTable(list)],
       };
@@ -103,18 +106,19 @@ export const loans = [
         return { after, pay: fresh, months, cost: fresh * months - left * pay };
       };
       const now = run(v.pause);
-      if (now.months === null) throw new InputError('After this pause the old payment no longer covers the interest. Choose the higher payment instead.', 'mode');
+      if (now.months === null || now.cost === null) throw new InputError('After this pause the old payment no longer covers the interest. Choose the higher payment instead.', 'mode');
+      const free = near(left * pay + now.cost, left * pay);
       const pauses = range(1, Math.max(12, v.pause));
       const costs = pauses.map((k) => run(k).cost).filter((x) => x !== null);
       return {
-        headline: m('cost', 'Extra cost of the pause', now.cost, 'money', undefined, 'warn'),
+        headline: m('cost', 'Extra cost of the pause', now.cost, 'money', free ? 'The pause costs nothing' : now.cost < 0 ? 'Negative: the pause saves money' : undefined, free ? 'neutral' : now.cost < 0 ? 'good' : 'warn'),
         metrics: [m('b0', 'Balance before', before, 'money'), m('b1', 'Balance after', now.after, 'money'), m('acc', 'Interest added', now.after - before, 'money'), m('p0', 'Original payment', pay, 'money'), m('p1', 'New payment', now.pay, 'money'), m('m1', 'Payments remaining', now.months, 'months', `${left} before the pause`)],
         charts: [{ type: 'bar', title: 'Extra cost by length of pause', x: { label: 'Months paused' }, y: { label: 'Extra cost', format: 'money0' }, categories: pauses.slice(0, costs.length).map(String), series: [{ name: 'Extra cost', values: costs }], ...(costs.length < pauses.length ? { note: `After a pause of ${costs.length + 1} months or more, the old payment never pays off the loan, so no cost is shown.` } : {}) }],
         tables: [{ title: 'By length of pause', columns: [{ label: 'Months', format: 'int' }, { label: 'Balance after', format: 'money' }, { label: 'Payment', format: 'money' }, { label: 'Payments left', format: 'months' }, { label: 'Extra cost', format: 'money' }], rows: pauses.map((k) => { const x = run(k); return [k, x.after, x.pay, x.months, x.cost]; }), highlight: [v.pause - 1] }],
       };
     },
     formulas: [{ name: 'Balance after', expr: 'B × (1 + r)^m' }, { name: 'New term', expr: '-ln(1 - B r / PMT) / ln(1 + r)' }],
-    insights: ['A pause early in a long loan is the most expensive, because the added interest compounds for decades.', 'If you can, pay just the interest during the pause. The balance stays flat and the extra cost almost disappears.'],
+    insights: ['A pause early in a long loan is the most expensive, because the added interest compounds for decades.', 'If you can, pay just the interest during the pause. The balance stays flat, and that interest is then the whole cost.'],
     assumptions: ['Extra cost is total future payments compared with never pausing, not discounted.'],
   }),
 
@@ -139,7 +143,7 @@ export const loans = [
         metrics: [m('int', 'Total interest', interest, 'money'), m('all', 'Total repaid', pay * count, 'money'), m('share', 'Interest share of payments', interest / (pay * count), 'pct'), m('apr', 'APR including the fee', periodic === null ? null : periodic * per, 'pct', 'The rate US lenders must disclose'), m('eff', 'Effective annual rate', periodic === null ? null : (1 + periodic) ** per - 1, 'pct'), m('n', 'Number of payments', count, 'int')],
         charts: [splitChart(list, per)],
         tables: [{ title: 'Payment by rate and term', columns: [{ label: 'Rate', format: 'pct' }, ...terms.map((t) => ({ label: `${t} yr`, format: 'money' as const }))], rows: ratesList.map((x) => [x / 100, ...terms.map((t) => payment(v.amount, x / 100 / per, Math.max(1, t * per)))]), highlight: [ratesList.indexOf(v.rate)] }, scheduleTable(list)],
-        steps: [{ label: 'Payment', formula: 'P r / (1 - (1 + r)^-n)', calc: `${n(v.amount)} × ${p(r, 4)} / (1 - ${n(1 + r, 6)}^-${count}) = ${n(pay, 2)}` }],
+        steps: [r === 0 ? { label: 'Payment', formula: 'P / n', calc: `${n(v.amount)} / ${count} = ${n(pay, 2)}` } : { label: 'Payment', formula: 'P r / (1 - (1 + r)^-n)', calc: `${n(v.amount)} × ${p(r, 4)} / (1 - ${n(1 + r, 6)}^-${count}) = ${n(pay, 2)}` }],
       };
     },
     formulas: [{ name: 'Installment', expr: 'EMI = P r (1 + r)ⁿ / ((1 + r)ⁿ - 1)' }],
@@ -182,7 +186,7 @@ export const loans = [
       const speeds = [0, 50, 100, 150, 200, 300, 400, 600];
       return {
         headline: m('wal', 'Weighted average life', base.wal, 'years'),
-        metrics: [m('px', 'Price per 100 of balance', px * 100, 'num2'), m('coupon', 'Pass-through coupon', (v.wac - v.fee) / 100, 'pct'), m('peak', 'Peak annual prepayment rate (CPR)', Math.min(1, (6 * v.psa) / 10_000), 'pct'), m('dur', 'Duration at a fixed speed', (base.price(y - 1e-4) - base.price(y + 1e-4)) / (2e-4 * px), 'num2', 'Ignores the change in speed when rates move'), m('int', 'Total interest to investors', base.list.reduce((t, x) => t + x[2], 0), 'money0'), m('pre', 'Principal returned early', base.list.reduce((t, x) => t + x[4], 0) / v.balance, 'pct'), m('scale', 'Payment at month one', payment(v.balance, r, v.term - v.age), 'money0')],
+        metrics: [m('px', 'Price per 100 of balance', px * 100, 'num2'), m('coupon', 'Pass-through coupon', (v.wac - v.fee) / 100, 'pct'), m('peak', 'Peak annual prepayment rate (CPR)', Math.max(...base.list.map((x) => x[7])), 'pct'), m('dur', 'Duration at a fixed speed', (base.price(y - 1e-4) - base.price(y + 1e-4)) / (2e-4 * px), 'num2', 'Ignores the change in speed when rates move'), m('int', 'Total interest to investors', base.list.reduce((t, x) => t + x[2], 0), 'money0'), m('pre', 'Principal returned early', base.list.reduce((t, x) => t + x[4], 0) / v.balance, 'pct'), m('scale', 'Payment at month one', payment(v.balance, r, v.term - v.age), 'money0')],
         charts: [{ type: 'bar', title: 'Cash flow to investors by year', x: { label: 'Year' }, y: { label: 'Cash flow', format: 'money0' }, categories: yearly.map((x) => String(x[0])), series: [{ name: 'Interest', values: yearly.map((x) => x[1]) }, { name: 'Scheduled principal', values: yearly.map((x) => x[2]) }, { name: 'Prepaid principal', values: yearly.map((x) => x[3]) }], stacked: true }, { type: 'line', title: 'Balance left at different speeds', x: { label: 'Years', format: 'num' }, y: { label: 'Balance', format: 'money0', zero: true }, series: [...new Set([0, 100, v.psa, 400])].slice(0, 4).map((s) => ({ name: `${s} PSA`, points: [[0, v.balance] as [number, number], ...run(s).list.map((x): [number, number] => [x[0] / 12, x[6]])] })) }],
         tables: [{ title: 'Average life and price by speed', columns: [{ label: 'PSA', format: 'int' }, { label: 'Average life', format: 'years' }, { label: 'Price per 100', format: 'num2' }], rows: speeds.map((s) => { const x = run(s); return [s, x.wal, x.price(y) * 100]; }) }, { title: 'Yearly cash flow', columns: [{ label: 'Year', format: 'int' }, { label: 'Interest', format: 'money0' }, { label: 'Scheduled', format: 'money0' }, { label: 'Prepaid', format: 'money0' }, { label: 'Closing balance', format: 'money0' }], rows: yearly }],
       };
@@ -227,17 +231,19 @@ export const loans = [
           fs.push(ps); fm.push(pm); fe.push(pe);
           list.push([t, alive, lost, interest, recovery, ps, pm, pe, reserve]);
         }
-        const result = (f: number[]) => (f[0] === 0 ? null : f.slice(1).every((x) => x <= 0) ? -1 : irr(f));
-        return { list, s: result(fs), m: result(fm), e: result(fe), lossS: S ? owedS / S : 0, lossM: M ? owedM / M : 0 };
+        return { list, fs, fm, fe, lossS: S ? owedS / S : 0, lossM: M ? owedM / M : 0 };
       };
-      const base = run(v.dr);
-      const sweep = linspace(0, 20, 41);
+      // Separate from `run`, because the break-even search needs no returns.
+      const returns = ({ fs, fm, fe }: ReturnType<typeof run>) => { const [s, m, e] = [fs, fm, fe].map((f) => (f[0] === 0 ? null : f.slice(1).every((x) => x <= 0) ? -1 : irr(f))); return { s, m, e }; };
+      const at = run(v.dr);
+      const base = { ...at, ...returns(at) };
+      const sweep = linspace(0, 20, 41).map((d) => ({ x: d / 100, ...returns(run(d)) }));
       const breaks = (key: 'lossS' | 'lossM') => { if (run(100)[key] < 1e-9) return null; let [lo, hi] = [0, 100]; for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (run(mid)[key] > 1e-9) hi = mid; else lo = mid; } return lo / 100; };
       return {
-        headline: m('e', 'Equity IRR', base.e, 'pct', undefined, (base.e ?? -1) > 0.1 ? 'good' : 'bad'),
-        metrics: [m('s', 'Senior IRR', base.s, 'pct'), m('m', 'Mezzanine IRR', base.m, 'pct'), m('bs', 'Default rate where senior first loses', breaks('lossS'), 'pct', 'A year, every year'), m('bm', 'Default rate where mezzanine first loses', breaks('lossM'), 'pct', 'A year, every year'), m('cum', 'Cumulative defaults', 1 - (1 - v.dr / 100) ** v.t, 'pct'), m('loss', 'Pool loss after recovery', (1 - (1 - v.dr / 100) ** v.t) * (1 - v.rec / 100), 'pct'), m('sub', 'Protection below senior', S ? 1 - v.senior / 100 : null, 'pct'), m('xs', 'Excess spread', (v.coupon - (v.sc * v.senior + v.mc * v.mezz) / 100) / 100, 'pct', 'Pool rate less weighted tranche coupons')],
-        verdict: base.lossS > 1e-9 ? { tone: 'bad', title: 'Senior noteholders lose money', text: 'Losses have gone through every junior tranche.' } : base.lossM > 1e-9 ? { tone: 'bad', title: 'Mezzanine is impaired', text: 'Equity is wiped out at maturity and mezzanine is not repaid in full.' } : { tone: 'good', title: 'Every rated tranche is paid in full', text: 'Equity and excess spread absorb all of the losses.' },
-        charts: [{ type: 'line', title: 'Tranche returns against the default rate', x: { label: 'Annual default rate', format: 'pct' }, y: { label: 'IRR', format: 'pct', min: -0.5 }, series: [...(S ? [{ name: 'Senior', points: sweep.map((d): [number, number | null] => [d / 100, run(d).s]) }] : []), ...(M ? [{ name: 'Mezzanine', points: sweep.map((d): [number, number] => [d / 100, Math.max(-0.5, run(d).m ?? -0.5)]) }] : []), { name: 'Equity', points: sweep.map((d) => [d / 100, Math.max(-0.5, run(d).e ?? -0.5)]) }], refs: [{ axis: 'x', value: v.dr / 100, label: 'Your case' }], note: 'Returns below -50% are drawn at -50%.' }, { type: 'bar', title: 'Cash to each tranche', x: { label: 'Year' }, y: { label: 'Cash', format: 'money0' }, categories: base.list.map((r) => String(r[0])), series: [{ name: 'Senior', values: base.list.map((r) => r[5]) }, { name: 'Mezzanine', values: base.list.map((r) => r[6]) }, { name: 'Equity', values: base.list.map((r) => r[7]) }], stacked: true }],
+        headline: m('e', 'Equity IRR', base.e, 'pct', undefined, (base.e ?? -1) > 0.1 ? 'good' : (base.e ?? -1) > 0 ? 'warn' : 'bad'),
+        metrics: [m('s', 'Senior IRR', base.s, 'pct'), m('m', 'Mezzanine IRR', base.m, 'pct'), m('bs', 'Default rate where senior is first not paid in full', breaks('lossS'), 'pct', 'A year, every year'), m('bm', 'Default rate where mezzanine is first not paid in full', breaks('lossM'), 'pct', 'A year, every year'), m('cum', 'Cumulative defaults', 1 - (1 - v.dr / 100) ** v.t, 'pct'), m('loss', 'Pool loss after recovery', (1 - (1 - v.dr / 100) ** v.t) * (1 - v.rec / 100), 'pct'), m('sub', 'Protection below senior', S ? 1 - v.senior / 100 : null, 'pct'), m('xs', 'Excess spread', (v.coupon - (v.sc * v.senior + v.mc * v.mezz) / 100) / 100, 'pct', 'Pool rate less weighted tranche coupons')],
+        verdict: base.lossS > 1e-9 ? (base.s ?? -1) < 0 ? { tone: 'bad', title: 'Senior noteholders lose money', text: 'Losses have gone through every junior tranche.' } : { tone: 'bad', title: 'Senior is impaired', text: 'Losses have gone through every junior tranche. Senior gets back at least what it put in, but less than it was promised.' } : base.lossM > 1e-9 ? { tone: 'bad', title: 'Mezzanine is impaired', text: 'Equity gets nothing at maturity, and mezzanine is not repaid in full.' } : { tone: 'good', title: 'Every rated tranche is paid in full', text: 'Equity and excess spread absorb any losses.' },
+        charts: [{ type: 'line', title: 'Tranche returns against the default rate', x: { label: 'Annual default rate', format: 'pct' }, y: { label: 'IRR', format: 'pct', min: -0.5 }, series: [...(S ? [{ name: 'Senior', points: sweep.map((d): [number, number | null] => [d.x, d.s]) }] : []), ...(M ? [{ name: 'Mezzanine', points: sweep.map((d): [number, number] => [d.x, Math.max(-0.5, d.m ?? -0.5)]) }] : []), { name: 'Equity', points: sweep.map((d) => [d.x, Math.max(-0.5, d.e ?? -0.5)]) }], refs: [{ axis: 'x', value: v.dr / 100, label: 'Your case' }], note: 'Returns below -50% are drawn at -50%.' }, { type: 'bar', title: 'Cash to each tranche', x: { label: 'Year' }, y: { label: 'Cash', format: 'money0' }, categories: base.list.map((r) => String(r[0])), series: [{ name: 'Senior', values: base.list.map((r) => r[5]) }, { name: 'Mezzanine', values: base.list.map((r) => r[6]) }, { name: 'Equity', values: base.list.map((r) => r[7]) }], stacked: true }],
         tables: [{ title: 'Waterfall', columns: [{ label: 'Year', format: 'int' }, ...['Performing loans', 'Defaults', 'Interest', 'Recoveries', 'Senior', 'Mezzanine', 'Equity', 'Reserve'].map((label) => ({ label, format: 'money0' as const }))], rows: base.list }],
       };
     },

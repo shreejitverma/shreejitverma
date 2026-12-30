@@ -1,14 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowRight, ExternalLink } from 'lucide-react';
+import { ArrowDown, ArrowRight, ExternalLink } from 'lucide-react';
 import SiteNav from '@/app/components/SiteNav';
 import SiteFooter from '@/app/components/SiteFooter';
 import { AuthorPanel, panel } from '@/app/open-source/shared';
 import { CATEGORIES, SIMULATIONS, SIMULATIONS_PATH, findSimulation, relatedSimulations, simulationPath } from '@/app/lib/simulations/catalog';
+import { GUIDES, fillGuide } from '@/app/lib/simulations/guides';
 import { loadDefinition } from '@/app/lib/simulations/registry';
 import { socialMetadata } from '@/app/lib/seo';
 import { simulationGraph } from '@/app/lib/structured-data';
+import { GUIDE_ID, GuideArticle } from '../components/GuideArticle';
 import { RunnerLoader } from '../components/RunnerLoader';
 import { SimulationCard } from '../components/SimulationCard';
 import { REGION_LABELS } from '../components/regions';
@@ -39,6 +41,7 @@ export default async function SimulationPage({ params }: Props) {
   const definition = entry && (await loadDefinition(entry.slug));
   if (!entry || !definition) notFound();
   const category = CATEGORIES[entry.category];
+  const guide = fillGuide((await GUIDES[entry.module]())[entry.slug], definition, entry.region === 'in' ? 'INR' : 'USD');
 
   return (
     <>
@@ -62,11 +65,14 @@ export default async function SimulationPage({ params }: Props) {
           </p>
           <h1 className='mb-3 text-3xl font-bold leading-tight tracking-tight text-foreground md:text-5xl'>{entry.title}</h1>
           <p className='leading-relaxed text-muted-foreground md:text-lg'>{definition.about}</p>
+          <a href={`#${GUIDE_ID}`} className='no-print mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline'>Read the guide <ArrowDown className='h-4 w-4' aria-hidden='true' /></a>
         </header>
 
         <RunnerLoader module={entry.module} slug={entry.slug} title={entry.title} region={entry.region} />
 
-        <div className='mt-12 grid gap-6 lg:grid-cols-2'>
+        <GuideArticle guide={guide} title={entry.title} />
+
+        <div className='mt-14 grid gap-6 lg:grid-cols-2'>
           <section aria-labelledby='reading' className={`${panel} p-6`}>
             <h2 id='reading' className='mb-4 text-xl font-bold text-foreground'>How to read it</h2>
             <ul className={list}>{definition.insights.map((text) => <li key={text}>{text}</li>)}</ul>

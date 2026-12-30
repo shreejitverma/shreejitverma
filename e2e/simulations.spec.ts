@@ -340,6 +340,15 @@ test.describe('Running a simulation', () => {
     await expect(figure.getByRole('listitem').filter({ hasText: 'Stock only' })).toHaveCount(wide ? 0 : 1);
   });
 
+  test('the guide is one jump away and quotes the result on screen', async ({ page }) => {
+    await page.goto('/simulations/black-scholes');
+    const call = await headline(page).textContent();
+    await page.getByRole('link', { name: 'Read the guide' }).click();
+    const guide = page.getByRole('article', { name: 'Understanding Black-Scholes-Merton' });
+    await expect(guide.getByRole('heading', { level: 2 })).toBeInViewport();
+    await expect(guide.getByText(`The call is worth ${call!.trim()}`)).toBeVisible();
+  });
+
   test('currency changes the symbol; country tools keep their own', async ({ page }) => {
     await page.goto('/simulations/black-scholes');
     await page.getByRole('combobox', { name: 'Currency' }).selectOption('GBP');
@@ -375,7 +384,10 @@ test.describe('Every simulation page', () => {
         titles.add(seen.title);
         const markdown = await request.get(`${path}.md`);
         expect(markdown.status(), `${path}.md`).toBe(200);
-        expect(await markdown.text()).toContain('## Assumptions and limits');
+        const twin = await markdown.text();
+        expect(twin).toContain('## Assumptions and limits');
+        expect(twin, path).toContain(`## Understanding ${s.title}`);
+        for (const part of ['The idea', 'How it works', 'A worked example', 'Where it is used', 'Common mistakes']) expect(twin, path).toContain(`### ${part}`);
       }
     }));
     expect(titles.size).toBe(SIMULATIONS.length);

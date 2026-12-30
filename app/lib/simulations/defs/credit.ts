@@ -29,20 +29,24 @@ export const credit = [
     presets: [{ name: 'Investment grade', values: { spread: 65, coupon: '100', recovery: 40 } }, { name: 'High yield', values: { spread: 420, coupon: '500', recovery: 40 } }, { name: 'Distressed', values: { spread: 2200, coupon: '500', recovery: 25 } }],
     compute: (v) => {
       const [T, rec, r, s] = [Number(v.t), v.recovery / 100, v.r / 100, v.spread / 1e4];
-      const legs = (h: number) => cdsLegs(h, r, rec, T);
-      const hazard = findRoots((h) => legs(h).protection - s * legs(h).annuity, HAZARDS.slice(1)).at(0);
+      // The intensity that makes a spread fair at a recovery rate, if there is one.
+      const solve = (spread: number, q = rec) => findRoots((h) => { const l = cdsLegs(h, r, q, T); return l.protection - spread * l.annuity; }, HAZARDS).at(0);
+      const hazard = solve(s);
       if (hazard === undefined) throw new InputError('No default intensity up to 3,000% a year supports this spread. Lower the recovery rate or the spread.', 'spread');
-      const { annuity, protection } = legs(hazard);
+      const { annuity, protection } = cdsLegs(hazard, r, rec, T);
       const sign = v.side === 'buy' ? 1 : -1;
       const upfront = protection - (Number(v.coupon) / 1e4) * annuity;
-      const value = (spread: number) => { const h = findRoots((x) => legs(x).protection - spread * legs(x).annuity, HAZARDS.slice(1)).at(0) ?? hazard; const l = legs(h); return l.protection - (Number(v.coupon) / 1e4) * l.annuity; };
+      const value = (spread: number) => { const h = solve(spread); if (h === undefined) return null; const l = cdsLegs(h, r, rec, T); return l.protection - (Number(v.coupon) / 1e4) * l.annuity; };
+      // Centered on the spread, or one-sided when half a basis point below it is negative.
+      const from = s >= 5e-5 ? s - 5e-5 : s;
+      const [narrow, wide] = [value(from), value(from + 1e-4)];
       const survive = (t: number) => Math.exp(-hazard * t);
       const recoveries = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
       return {
         headline: m('up', 'Upfront payment to you', -sign * upfront * v.notional, 'money0', 'Negative means you pay'),
-        metrics: [m('points', 'Points upfront', upfront, 'pct'), m('hazard', 'Default intensity', hazard, 'pct', 'Per year, risk-neutral'), m('pd', `${T}-year default probability`, 1 - survive(T), 'pct'), m('pd1', '1-year default probability', 1 - survive(1), 'pct'), m('triangle', 'Credit triangle estimate', s / (1 - rec), 'pct', 'Spread / (1 - recovery)'), m('rpv', 'Risky annuity', annuity, 'num'), m('cs01', 'CS01', sign * v.notional * (value(s + 5e-5) - value(s - 5e-5)), 'money0', 'Gain for a 1 bp spread widening'), m('jtd', 'Jump to default', sign * v.notional * (1 - rec - upfront), 'money0', 'Immediate gain if the name defaults today')],
+        metrics: [m('points', 'Points upfront', upfront, 'pct'), m('hazard', 'Default intensity', hazard, 'pct', 'Per year, risk-neutral'), m('pd', `${T}-year default probability`, 1 - survive(T), 'pct'), m('pd1', '1-year default probability', 1 - survive(1), 'pct'), m('triangle', 'Credit triangle estimate', s / (1 - rec), 'pct', 'Spread / (1 - recovery)'), m('rpv', 'Risky annuity', annuity, 'num'), m('cs01', 'CS01', narrow !== null && wide !== null ? sign * v.notional * (wide - narrow) : null, 'money0', 'Change in value if the spread widens 1 bp'), m('jtd', 'Jump to default', sign * v.notional * (1 - rec - upfront), 'money0', 'Change in value if the name defaults today')],
         charts: [{ type: 'line', title: 'Survival probability', x: { label: 'Years', format: 'num' }, y: { label: 'Probability', format: 'pct', max: 1 }, series: [{ name: 'Survival', points: linspace(0, 10, 41).map((t) => [t, survive(t)]) }], refs: [{ axis: 'x', value: T, label: 'Maturity' }] }],
-        tables: [{ title: 'Default probability implied at other recovery rates', columns: [{ label: 'Recovery', format: 'pct' }, { label: 'Intensity', format: 'pct' }, { label: `${T}-year default probability`, format: 'pct' }], rows: recoveries.map((q) => { const h = findRoots((x) => { const l = cdsLegs(x, r, q, T); return l.protection - s * l.annuity; }, HAZARDS.slice(1)).at(0) ?? NaN; return [q, h, 1 - Math.exp(-h * T)]; }) }],
+        tables: [{ title: 'Default probability implied at other recovery rates', columns: [{ label: 'Recovery', format: 'pct' }, { label: 'Intensity', format: 'pct' }, { label: `${T}-year default probability`, format: 'pct' }], rows: recoveries.map((q) => { const h = solve(s, q); return h === undefined ? [q, null, null] : [q, h, 1 - Math.exp(-h * T)]; }) }],
       };
     },
     formulas: [{ name: 'Par condition', expr: 'spread × risky annuity = (1 - R) × PV(default)' }, { name: 'Credit triangle', expr: 'λ ≈ s / (1 - R)' }],
@@ -120,13 +124,13 @@ export const credit = [
       const clean = sign * v.notional * annuity0 * (y - k);
       return {
         headline: m('cva', 'CVA charge', cva, 'money0'),
-        metrics: [m('dva', 'DVA benefit', dva, 'money0'), m('net', 'Bilateral adjustment', dva - cva, 'money0'), m('run', 'CVA as a running spread', (cva / (v.notional * annuity0)) * 1e4, 'bps', 'What to add to the fixed rate'), m('clean', 'Swap value before adjustment', clean, 'money0'), m('adj', 'Swap value after CVA and DVA', clean - cva + dva, 'money0'), m('peak', `Peak ${n(v.pfe)}% exposure`, Math.max(...profile.map((x) => x.pfe)), 'money0'), m('epe', 'Average expected exposure', profile.reduce((t, x) => t + x.epe, 0) / profile.length, 'money0')],
+        metrics: [m('dva', 'DVA benefit', dva, 'money0'), m('net', 'Bilateral adjustment', dva - cva, 'money0'), m('run', 'CVA as a running spread', (cva / (v.notional * annuity0)) * 1e4, 'bps', v.side === 'pay' ? 'What to subtract from the fixed rate you pay' : 'What to add to the fixed rate you receive'), m('clean', 'Swap value before adjustment', clean, 'money0'), m('adj', 'Swap value after CVA and DVA', clean - cva + dva, 'money0'), m('peak', `Peak ${n(v.pfe)}% exposure`, Math.max(...profile.map((x) => x.pfe)), 'money0'), m('epe', 'Average expected exposure', profile.reduce((t, x) => t + x.epe, 0) / profile.length, 'money0')],
         charts: [{ type: 'line', title: 'Exposure profile', x: { label: 'Years', format: 'num' }, y: { label: 'Exposure', format: 'money0' }, series: [{ name: 'Expected exposure', points: profile.map((x) => [x.t, x.epe]) }, { name: `${n(v.pfe)}% potential exposure`, points: profile.map((x) => [x.t, x.pfe]) }, { name: 'Expected negative exposure', points: profile.map((x) => [x.t, -x.ene]) }] }],
         tables: [{ title: 'CVA build-up by quarter', columns: [{ label: 'Year', format: 'num2' }, { label: 'Expected exposure', format: 'money0' }, { label: 'Negative exposure', format: 'money0' }, { label: 'Potential exposure', format: 'money0' }, { label: 'Default probability', format: 'pct4' }, { label: 'CVA', format: 'money0' }], rows: table }],
       };
     },
     formulas: [{ name: 'CVA', expr: 'CVA = (1 - R) Σ EE(tᵢ) d(tᵢ) ΔPD(tᵢ)' }, { name: 'Exposure', expr: 'EE(t) = A(t) [ m Φ(m/σ√t) + σ√t φ(m/σ√t) ]' }],
-    insights: ['Swap exposure is a hump: uncertainty grows with time while the remaining payments shrink.', 'Daily margining collapses this profile to about ten days of risk, which is why cleared swaps carry almost no CVA.', 'If exposure rises just as the counterparty weakens (wrong-way risk), the true charge is larger than this.'],
+    insights: ['A swap struck at the market rate has a hump of exposure: uncertainty grows with time while the remaining payments shrink.', 'Daily margining collapses this profile to about ten days of risk, which is why cleared swaps carry almost no CVA.', 'If exposure rises just as the counterparty weakens (wrong-way risk), the true charge is larger than this.'],
     assumptions: ['The swap rate follows a driftless normal process on a flat curve, with no collateral or netting.', 'Exposure and default are independent. Default intensity comes from the credit triangle.'],
   }),
 ];

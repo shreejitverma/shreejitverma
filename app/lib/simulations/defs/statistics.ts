@@ -1,4 +1,4 @@
-import { DATA_INPUTS, TAILS, curve, histogram, rejectionChart } from './shared';
+import { DATA_INPUTS, TAILS, curve, histogram, near, rejectionChart } from './shared';
 import { SAMPLE_NOTE, loadData, requireVariation } from '../data';
 import { choice, int, num, pct, rows } from '../fields';
 import { metric as m, n, p, range } from '../format';
@@ -13,14 +13,21 @@ const ALPHA = { help: 'Probability of rejecting a true null hypothesis.', min: 0
 
 function decision(pValue: number, alpha: number): Result['verdict'] {
   const reject = pValue < alpha;
+  // Enough digits that a p-value beside the threshold never prints as the threshold.
+  let digits = reject ? 4 : 2;
+  while (digits < 12 && p(pValue, digits) === p(alpha, digits)) digits++;
+  const share = p(pValue, digits);
   return {
     tone: reject ? 'good' : 'neutral',
     title: reject ? 'Reject the null hypothesis' : 'Do not reject the null hypothesis',
     text: reject
-      ? `A result this extreme would occur ${p(pValue, 4)} of the time if the null were true, below the ${p(alpha)} threshold.`
-      : `A result this extreme would occur ${p(pValue)} of the time even if the null were true. That is not evidence the null is correct.`,
+      ? `A result this extreme would occur ${share === '0%' ? 'less than 0.0001%' : share} of the time if the null were true, below the ${p(alpha, 4)} threshold.`
+      : `A result this extreme would occur ${share} of the time even if the null were true. That is not evidence the null is correct.`,
   };
 }
+
+// A figure for a worked step, never rounded to zero.
+const exact = (x: number) => (x === 0 || Math.abs(x) >= 1e-3 ? n(x, 6) : x.toExponential(3));
 
 // Critical region and p-value for a symmetric statistic.
 function symmetric(stat: number, tail: keyof typeof TAILS, alpha: number, cdf: (x: number) => number, inv: (q: number) => number) {
@@ -82,14 +89,14 @@ export const statistics = [
           m('crit', 'Critical value', test.text, 'num'),
           m('est', v.mode.endsWith('2') ? 'Estimated difference' : 'Estimate', estimate, format),
           m('se', 'Standard error', se, format),
-          m('lo', `${p(1 - alpha, 1)} interval, low`, estimate - half, format),
-          m('hi', `${p(1 - alpha, 1)} interval, high`, estimate + half, format),
+          m('lo', `${p(1 - alpha, 4)} interval, low`, estimate - half, format),
+          m('hi', `${p(1 - alpha, 4)} interval, high`, estimate + half, format),
         ],
         verdict: decision(test.pValue, alpha),
         charts: [rejectionChart('Standard normal under the null', normPdf, -4, 4, z, test.critical)],
         steps: [
-          { label: 'Standard error', formula: v.mode === 'mean1' ? 'sigma / sqrt(n)' : v.mode === 'mean2' ? 'sqrt(s1^2/n1 + s2^2/n2)' : v.mode === 'prop1' ? 'sqrt(p0(1 - p0)/n)' : 'sqrt(p(1 - p)(1/n1 + 1/n2)), pooled p', calc: n(se, 6) },
-          { label: 'Statistic', formula: 'z = (estimate - null) / SE', calc: `(${n(estimate)} - ${n(h0)}) / ${n(se, 6)} = ${n(z)}` },
+          { label: 'Standard error', formula: v.mode === 'mean1' ? 'sigma / sqrt(n)' : v.mode === 'mean2' ? 'sqrt(s1^2/n1 + s2^2/n2)' : v.mode === 'prop1' ? 'sqrt(p0(1 - p0)/n)' : 'sqrt(p(1 - p)(1/n1 + 1/n2)), pooled p', calc: exact(se) },
+          { label: 'Statistic', formula: 'z = (estimate - null) / SE', calc: `(${exact(estimate)} - ${exact(h0)}) / ${exact(se)} = ${n(z)}` },
         ],
         warnings: small ? [`Fewer than 10 expected successes or failures${v.mode === 'prop2' ? ' in a group' : ''}: the normal approximation is unreliable. Use ${v.mode === 'prop2' ? 'Fisher’s exact test' : 'an exact binomial test'}.`] : [],
       };
@@ -144,8 +151,8 @@ export const statistics = [
           m('df', 'Degrees of freedom', df, 'num2', v.mode === 'welch' ? 'Welch-Satterthwaite approximation' : undefined),
           m('crit', 'Critical value', test.text, 'num'),
           m('d', 'Effect size (Cohen’s d)', (estimate - v.h0) / spread, 'num2', 'Rough guide: 0.2 small, 0.5 medium, 0.8 large'),
-          m('lo', `${p(1 - alpha, 1)} interval, low`, estimate - half, 'num'),
-          m('hi', `${p(1 - alpha, 1)} interval, high`, estimate + half, 'num'),
+          m('lo', `${p(1 - alpha, 4)} interval, low`, estimate - half, 'num'),
+          m('hi', `${p(1 - alpha, 4)} interval, high`, estimate + half, 'num'),
         ],
         verdict: decision(test.pValue, alpha),
         charts: [rejectionChart(`Student t with ${n(df, 1)} degrees of freedom`, (x) => tPdf(x, df), -5, 5, t, test.critical)],
@@ -154,8 +161,8 @@ export const statistics = [
           rows: dfs.map((d) => [d, ...alphas.map((q) => tInv(1 - q, d))]), highlight: [dfs.indexOf(Math.max(1, Math.round(df)))],
         }],
         steps: [
-          { label: 'Standard error', formula: two ? (v.mode === 'welch' ? '√(s₁²/n₁ + s₂²/n₂)' : '√(sₚ²(1/n₁ + 1/n₂))') : 's / √n', calc: n(se, 6) },
-          { label: 'Statistic', formula: 't = (estimate - null) / SE', calc: `(${n(estimate)} - ${n(v.h0)}) / ${n(se, 6)} = ${n(t)}` },
+          { label: 'Standard error', formula: two ? (v.mode === 'welch' ? '√(s₁²/n₁ + s₂²/n₂)' : '√(sₚ²(1/n₁ + 1/n₂))') : 's / √n', calc: exact(se) },
+          { label: 'Statistic', formula: 't = (estimate - null) / SE', calc: `(${exact(estimate)} - ${exact(v.h0)}) / ${exact(se)} = ${n(t)}` },
         ],
       };
     },
@@ -209,7 +216,7 @@ export const statistics = [
         });
         const contributions = cells.map((c) => c.parts.reduce((t, [o, e]) => t + (o - e) ** 2 / e, 0));
         stat = sum(contributions);
-        if (cells.some((c) => c.parts.some(([, e]) => e < 5))) warnings.push('An expected count is below 5, so the chi-square approximation is weak. Merge sparse categories or use Fisher’s exact test.');
+        if (cells.some((c) => c.parts.some(([, e]) => e < 5 && !near(e, 5)))) warnings.push('An expected count is below 5, so the chi-square approximation is weak. Merge sparse categories or use Fisher’s exact test.');
         if (v.mode === 'independence') cramer = Math.sqrt(stat / (totalA + totalB));
         table = [{
           title: 'Observed against expected',
@@ -317,7 +324,7 @@ export const statistics = [
           { type: 'line', title: 'Density', x: { label: 'Value', format: 'num2' }, y: { label: 'Density', format: 'num', zero: true }, series: [{ name: t ? `Student t, ${n(v.df)} df` : 'Normal', points: curve(pdf, lo, hi, 301) }, ...(t ? [{ name: 'Normal, same scale', points: curve((x) => normPdf(z(x)) / v.sigma, lo, hi, 301), muted: true }] : [])], shade: [{ from: v.a, to: v.b, label: 'Inside' }] },
           { type: 'line', title: 'Cumulative probability', x: { label: 'Value', format: 'num2' }, y: { label: 'P(X ≤ x)', format: 'pct', min: 0, max: 1 }, series: [{ name: 'CDF', points: curve(cdf, lo, hi) }], refs: [{ axis: 'x', value: quantile, label: `Percentile ${n(v.q)}` }] },
         ],
-        tables: [{ title: 'Two-sided tail probability by distance from the mean', columns: [{ label: 'Scale units', format: 'int' }, { label: 'Normal', format: 'pct4' }, { label: t ? `t, ${n(v.df)} df` : 't, 4 df', format: 'pct4' }], rows: multiples.map((k) => [k, 2 * normCdf(-k), 2 * tCdf(-k, t ? v.df : 4)]) }],
+        tables: [{ title: 'Two-sided tail probability by distance from the center', columns: [{ label: 'Scale units', format: 'int' }, { label: 'Normal', format: 'pct4' }, { label: t ? `t, ${n(v.df)} df` : 't, 4 df', format: 'pct4' }], rows: multiples.map((k) => [k, 2 * normCdf(-k), 2 * tCdf(-k, t ? v.df : 4)]) }],
       };
     },
     formulas: [{ name: 'Standardize', expr: 'z = (x - μ) / σ' }, { name: 'Interval', expr: 'P(a < X < b) = F(b) - F(a)' }],

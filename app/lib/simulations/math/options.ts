@@ -71,8 +71,8 @@ export function impliedVol(price: number, input: Omit<BsmInput, 'sigma'>, type: 
   if (!(price > value(0)) || !(price < upper)) return null;
   let lo = 0;
   let hi = 1;
-  while (value(hi) < price && hi < 100) hi *= 2;
-  if (value(hi) < price) return null;
+  // Ends because the price tends to `upper` as sigma grows.
+  while (value(hi) < price) hi *= 2;
   for (let i = 0; i < 100; i++) {
     const mid = (lo + hi) / 2;
     if (value(mid) < price) lo = mid;

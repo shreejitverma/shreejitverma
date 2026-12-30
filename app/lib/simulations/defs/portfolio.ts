@@ -1,4 +1,4 @@
-import { DATA_INPUTS, csvInput, histogram } from './shared';
+import { DATA_INPUTS, csvInput, histogram, near } from './shared';
 import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
@@ -34,10 +34,11 @@ export const portfolio = [
       const rolling = window >= 10 ? range(window, y.length).map((i): [number, number | null] => { const [a, b] = [y.slice(i - window, i), x.slice(i - window, i)]; const spread = covariance(b, b); return [i, spread > 1e-24 ? covariance(a, b) / spread : null]; }) : [];
       const [lo, hi] = [Math.min(...x), Math.max(...x)];
       const required = (v.rf + beta * v.erp) / 100;
+      const significant = fit.pValues[0] < 0.05 && !near(alpha * per, 0);
       return {
         headline: m('beta', `Beta of ${data.names[v.asset - 1]}`, beta, 'num2'),
-        metrics: [m('blo', `${n(v.conf)}% interval, low`, beta - t * fit.standardErrors[1], 'num2'), m('bhi', `${n(v.conf)}% interval, high`, beta + t * fit.standardErrors[1], 'num2'), m('req', 'CAPM required return', required, 'pct'), m('alpha', 'Alpha, annualized', alpha * per, 'pct', `p-value ${p(fit.pValues[0])}`, fit.pValues[0] < 0.05 ? (alpha > 0 ? 'good' : 'bad') : undefined), m('adj', 'Blume-adjusted beta', adjusted, 'num2'), m('r2', 'R-squared', fit.rSquared, 'pct', 'Share of variance explained by the market'), m('vol', 'Total volatility', stdev(y) * Math.sqrt(per), 'pct'), m('idio', 'Idiosyncratic volatility', fit.residualStdError * Math.sqrt(per), 'pct')],
-        verdict: { tone: 'neutral', title: beta > 1.05 ? 'Amplifies the market' : beta < 0.95 ? 'Dampens the market' : 'Moves with the market', text: `A 1% market move has gone with a ${n(beta, 2)}% move here. ${fit.pValues[0] < 0.05 ? 'Alpha is statistically different from zero in this sample.' : 'Alpha cannot be told apart from zero.'}` },
+        metrics: [m('blo', `${n(v.conf)}% interval, low`, beta - t * fit.standardErrors[1], 'num2'), m('bhi', `${n(v.conf)}% interval, high`, beta + t * fit.standardErrors[1], 'num2'), m('req', 'CAPM required return', required, 'pct'), m('alpha', 'Alpha, annualized', alpha * per, 'pct', `p-value ${p(fit.pValues[0])}`, significant ? (alpha > 0 ? 'good' : 'bad') : undefined), m('adj', 'Blume-adjusted beta', adjusted, 'num2'), m('r2', 'R-squared', fit.rSquared, 'pct', 'Share of variance explained by the market'), m('vol', 'Total volatility', stdev(y) * Math.sqrt(per), 'pct'), m('idio', 'Idiosyncratic volatility', fit.residualStdError * Math.sqrt(per), 'pct')],
+        verdict: { tone: 'neutral', title: beta > 1.05 ? 'Amplifies the market' : beta < -0.05 ? 'Moves against the market' : beta <= 0.05 ? 'Barely follows the market' : beta < 0.95 ? 'Dampens the market' : 'Moves with the market', text: `${beta < -0.05 ? `A 1% market rise has gone with a ${n(-beta, 2)}% fall here.` : `A 1% market move has gone with a ${n(beta, 2)}% move here.`} ${significant ? 'Alpha is statistically different from zero in this sample.' : 'Alpha cannot be told apart from zero.'}` },
         charts: [{ type: 'scatter', title: 'Security characteristic line', x: { label: `${data.names[v.market - 1]} excess return`, format: 'pct' }, y: { label: `${data.names[v.asset - 1]} excess return`, format: 'pct' }, groups: [{ name: 'Returns', points: x.map((q, i) => [q, y[i]]) }], lines: [{ name: 'Fitted line', points: [[lo, alpha + beta * lo], [hi, alpha + beta * hi]] }] }, ...(rolling.length ? [{ type: 'line' as const, title: `Rolling beta, ${window} observations`, x: { label: 'Observation', format: 'int' as const }, y: { label: 'Beta', format: 'num2' as const }, series: [{ name: 'Rolling beta', points: rolling }], refs: [{ axis: 'y' as const, value: beta, label: 'Full sample' }] }] : [])],
         warnings: data.synthetic ? [SAMPLE_NOTE] : [],
       };
@@ -78,16 +79,17 @@ export const portfolio = [
         let [value, peak, dd] = [1, 1, 0];
         for (const x of r) { value *= 1 + x; peak = Math.max(peak, value); dd = Math.min(dd, value / peak - 1); }
         const sharpe = (ann - rf) / vol;
-        return { name, ann, vol, sharpe, sortino: downside > 0 ? (ann - rf) / downside : null, beta, treynor: Math.abs(beta) > 1e-6 ? (ann - rf) / beta : null, alpha: ann - rf - beta * bExcess, m2: rf + sharpe * bVol, te, ir: te > 1e-9 ? (mean(active) * per) / te : null, dd, growth: value };
+        return { name, ann, vol, sharpe, sortino: downside > 0 ? (ann - rf) / downside : null, beta, treynor: beta > 1e-6 ? (ann - rf) / beta : null, alpha: ann - rf - beta * bExcess, m2: rf + sharpe * bVol, te, ir: te > 1e-9 ? (mean(active) * per) / te : null, dd, growth: value };
       };
       const all = [score('Portfolio', mix), ...data.returns.map((r, i) => score(data.names[i], r))];
       const q = all[0];
+      const target = mean(bench) * per;
       const se = Math.sqrt((1 + (q.sharpe * q.sharpe) / (2 * per)) * (per / mix.length));
       const curveOf = (r: number[]): [number, number][] => { let value = 100; return [[0, 100], ...r.map((x, i): [number, number] => [i + 1, (value *= 1 + x)])]; };
       return {
         headline: m('sharpe', 'Portfolio Sharpe ratio', q.sharpe, 'num2', `Standard error ${n(se, 2)}`),
-        metrics: [m('ret', 'Annual return', q.ann, 'pct'), m('vol', 'Annual volatility', q.vol, 'pct'), m('sortino', 'Sortino ratio', q.sortino, 'num2'), m('treynor', 'Treynor ratio', q.treynor, 'pct'), m('alpha', 'Jensen’s alpha', q.alpha, 'pct', undefined, q.alpha > 0 ? 'good' : 'bad'), m('m2', 'M² return', q.m2, 'pct', 'Return if levered to the benchmark’s risk'), m('ir', 'Information ratio', q.ir, 'num2'), m('dd', 'Maximum drawdown', q.dd, 'pct')],
-        verdict: { tone: q.m2 > mean(bench) * per ? 'good' : 'warn', title: q.m2 > mean(bench) * per ? 'Beat the benchmark after adjusting for risk' : 'Did not beat the benchmark after adjusting for risk', text: `At the benchmark’s volatility the portfolio would have returned ${p(q.m2)} against ${p(mean(bench) * per)}.` },
+        metrics: [m('ret', 'Annual return', q.ann, 'pct'), m('vol', 'Annual volatility', q.vol, 'pct'), m('sortino', 'Sortino ratio', q.sortino, 'num2'), m('treynor', 'Treynor ratio', q.treynor, 'pct', q.treynor === null ? 'Undefined at a zero or negative beta' : undefined), m('alpha', 'Jensen’s alpha', q.alpha, 'pct', undefined, near(q.alpha, 0) ? undefined : q.alpha > 0 ? 'good' : 'bad'), m('m2', 'M² return', q.m2, 'pct', 'Return if levered to the benchmark’s risk'), m('ir', 'Information ratio', q.ir, 'num2'), m('dd', 'Maximum drawdown', q.dd, 'pct')],
+        verdict: { ...(near(q.m2, target) ? { tone: 'neutral', title: 'Matched the benchmark after adjusting for risk' } : q.m2 > target ? { tone: 'good', title: 'Beat the benchmark after adjusting for risk' } : { tone: 'warn', title: 'Did not beat the benchmark after adjusting for risk' }), text: `At the benchmark’s volatility the portfolio would have returned ${p(q.m2)} against ${p(target)}.` },
         charts: [{ type: 'line', title: 'Growth of 100', x: { label: 'Observation', format: 'int' }, y: { label: 'Value', format: 'num2' }, series: [{ name: 'Portfolio', points: curveOf(mix) }, { name: `${data.names[v.bench - 1]} (benchmark)`, points: curveOf(bench) }] }, { type: 'scatter', title: 'Return against risk', x: { label: 'Volatility', format: 'pct' }, y: { label: 'Return', format: 'pct' }, groups: [{ name: 'Assets', points: all.slice(1).map((a) => [a.vol, a.ann]), labels: all.slice(1).map((a) => a.name) }, { name: 'Portfolio', points: [[q.vol, q.ann]], labels: ['Portfolio'], emphasis: true }] }],
         tables: [{ title: 'Scorecard', columns: [{ label: 'Series' }, { label: 'Return', format: 'pct' }, { label: 'Volatility', format: 'pct' }, { label: 'Sharpe', format: 'num2' }, { label: 'Sortino', format: 'num2' }, { label: 'Beta', format: 'num2' }, { label: 'Alpha', format: 'pct' }, { label: 'M²', format: 'pct' }, { label: 'Information ratio', format: 'num2' }, { label: 'Max drawdown', format: 'pct' }], rows: all.map((a) => [a.name, a.ann, a.vol, a.sharpe, a.sortino, a.beta, a.alpha, a.m2, a.ir, a.dd]), highlight: [0] }],
         warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(v.weights.length !== count ? [`There are ${v.weights.length} weights for ${count} series. Missing weights count as zero, and extra ones are ignored.`] : [])],
@@ -169,7 +171,7 @@ export const portfolio = [
         metrics: [...(tangency ? [m('tr', 'Its expected return', dot(tangency, mu), 'pct'), m('tv', 'Its volatility', risk(tangency), 'pct')] : []), m('mr', 'Minimum-variance return', from, 'pct'), m('mv', 'Minimum-variance volatility', risk(minVar), 'pct'), m('es', 'Equal-weight Sharpe', sharpe(equal), 'num2', 'The benchmark optimizers often fail to beat'), m('div', 'Diversification ratio', dot(lead, cov.map((r, i) => Math.sqrt(r[i]))) / risk(lead), 'num2', 'Average volatility over portfolio volatility')],
         charts: [{ type: 'scatter', title: 'Efficient frontier', x: { label: 'Volatility', format: 'pct' }, y: { label: 'Expected return', format: 'pct' }, groups: [{ name: 'Random portfolios', points: cloud }, { name: 'Assets', points: mu.map((x, i) => [Math.sqrt(cov[i][i]), x]), labels: names, emphasis: true }, { name: 'Optimal', points: [...(tangency ? [[risk(tangency), dot(tangency, mu)] as [number, number]] : []), [risk(minVar), from]], labels: [...(tangency ? ['Max Sharpe'] : []), 'Min variance'], emphasis: true }], lines: [{ name: 'Efficient frontier', points: frontier.map((f) => [f.s, f.g]) }, ...(tangency ? [{ name: 'Capital market line', points: [[0, rf], [risk(tangency) * 1.4, rf + sharpe(tangency) * risk(tangency) * 1.4]] as [number, number][] }] : [])] }, { type: 'bar', title: 'Weights along the frontier', x: { label: 'Expected return' }, y: { label: 'Weight', format: 'pct' }, categories: frontier.map((f) => p(f.g, 1)), series: names.map((name, i) => ({ name, values: frontier.map((f) => Math.max(0, f.w[i])) })), stacked: true }],
         tables: [{ title: 'Portfolios', columns: [{ label: 'Asset' }, { label: 'Max Sharpe', format: 'pct' }, { label: 'Min variance', format: 'pct' }, { label: 'Risk contribution', format: 'pct' }, { label: 'Max-Sharpe weight if its return is 1 point higher', format: 'pct' }], rows: names.map((name, i) => [name, tangency?.[i] ?? null, minVar[i], contribution[i], nudged[i]]), note: 'The last column shows how far one small change in a forecast moves the answer.' }],
-        warnings: [...(synthetic ? [SAMPLE_NOTE] : []), ...(tangency ? [] : ['No asset is expected to beat the risk-free rate, so there is no maximum-Sharpe portfolio.'])],
+        warnings: [...(synthetic ? [SAMPLE_NOTE] : []), ...(tangency ? [] : ['No asset is expected to beat the risk-free rate, so no mix has a positive Sharpe ratio. Cash does at least as well with no risk, so no best mix is shown.'])],
       };
     },
     formulas: [{ name: 'Portfolio variance', expr: 'σ² = wᵀ Σ w' }, { name: 'Tangency', expr: 'w ∝ Σ⁻¹ (μ - r_f 1), then long-only' }],
@@ -197,9 +199,11 @@ export const portfolio = [
       const keep = 40;
       const shown: [number, number][][] = [];
       const columns = Array.from({ length: steps + 1 }, () => new Float64Array(v.paths));
+      // A path that ends exactly on a level can round to just below it.
+      const [start, goal] = [v.s * (1 - 1e-9), v.target * (1 - 1e-9)];
       let [touched, drawdown] = [0, 0];
       for (let i = 0; i < v.paths; i++) {
-        let [x, peak, dd, hit] = [Math.log(v.s), v.s, 0, v.s >= v.target];
+        let [x, peak, dd, hit] = [Math.log(v.s), v.s, 0, v.s >= goal];
         columns[0][i] = v.s;
         const path: [number, number][] = [[0, v.s]];
         for (let k = 1; k <= steps; k++) {
@@ -208,7 +212,7 @@ export const portfolio = [
           const s = Math.exp(x);
           columns[k][i] = s;
           peak = Math.max(peak, s); dd = Math.min(dd, s / peak - 1);
-          if (s >= v.target) hit = true;
+          if (s >= goal) hit = true;
           if (i < keep) path.push([k * dt, s]);
         }
         if (i < keep) shown.push(path);
@@ -221,12 +225,13 @@ export const portfolio = [
       const tail = sorted.slice(0, Math.max(1, Math.floor(v.paths * 0.05)));
       const average = mean(final);
       const cutoff = quantileSorted(sorted, 0.995);
-      const hist = histogram(final.filter((x) => x <= cutoff), 40);
+      const kept = final.filter((x) => x <= cutoff);
+      const hist = histogram(kept, 40);
       const [median, low] = [quantileSorted(sorted, 0.5), quantileSorted(sorted, 0.05)];
       return {
         headline: m('median', 'Median outcome', median, 'money'),
-        metrics: [m('mean', 'Average outcome', average, 'money', `Theory: ${n(v.s * (1 + mu) ** v.t, 2)}`), m('p5', '5th percentile', low, 'money'), m('p95', '95th percentile', quantileSorted(sorted, 0.95), 'money'), m('loss', 'Chance of ending below the start', final.filter((x) => x < v.s).length / v.paths, 'pct'), m('end', 'Chance of ending at or above target', final.filter((x) => x >= v.target).length / v.paths, 'pct'), m('hit', 'Chance of touching the target on the way', touched / v.paths, 'pct'), m('var', '95% value at risk', v.s - low, 'money'), m('es', '95% expected shortfall', v.s - mean(tail), 'money'), m('dd', 'Average maximum drawdown', drawdown / v.paths, 'pct')],
-        charts: [{ type: 'line', title: 'Range of outcomes over time', band: ['5th percentile', '95th percentile'], x: { label: 'Years', format: 'num2' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'Median', points: bands.map((b, k) => [k * dt, b[2]]) }, { name: '5th percentile', points: bands.map((b, k) => [k * dt, b[0]]) }, { name: '95th percentile', points: bands.map((b, k) => [k * dt, b[4]]) }, ...shown.map((points, i) => ({ name: `Path ${i + 1}`, points, muted: true }))], refs: [{ axis: 'y', value: v.target, label: 'Target' }] }, { type: 'bar', title: 'Distribution of final values', x: { label: 'Final value' }, y: { label: 'Paths', format: 'int' }, categories: hist.centers.map((c) => n(c, c < 10 ? 2 : 0)), series: [{ name: 'Paths', values: hist.counts }], note: 'The top 0.5% of outcomes is left off so the shape stays readable.' }],
+        metrics: [m('mean', 'Average outcome', average, 'money', `Theory: ${n(v.s * (1 + mu) ** v.t, 2)}`), m('p5', '5th percentile', low, 'money'), m('p95', '95th percentile', quantileSorted(sorted, 0.95), 'money'), m('loss', 'Chance of ending below the start', final.filter((x) => x < start).length / v.paths, 'pct'), m('end', 'Chance of ending at or above target', final.filter((x) => x >= goal).length / v.paths, 'pct'), m('hit', 'Chance of touching the target on the way', touched / v.paths, 'pct', `Checked at ${steps} evenly spaced times, so a brief touch in between is missed`), m('var', '95% value at risk', v.s - low, 'money'), m('es', '95% expected shortfall', v.s - mean(tail), 'money'), m('dd', 'Average maximum drawdown', drawdown / v.paths, 'pct')],
+        charts: [{ type: 'line', title: 'Range of outcomes over time', band: ['5th percentile', '95th percentile'], x: { label: 'Years', format: 'num2' }, y: { label: 'Value', format: 'money0' }, series: [{ name: 'Median', points: bands.map((b, k) => [k * dt, b[2]]) }, { name: '5th percentile', points: bands.map((b, k) => [k * dt, b[0]]) }, { name: '95th percentile', points: bands.map((b, k) => [k * dt, b[4]]) }, ...shown.map((points, i) => ({ name: `Path ${i + 1}`, points, muted: true }))], refs: [{ axis: 'y', value: v.target, label: 'Target' }] }, { type: 'bar', title: 'Distribution of final values', x: { label: 'Final value' }, y: { label: 'Paths', format: 'int' }, categories: hist.centers.map((c) => n(c, c < 10 ? 2 : 0)), series: [{ name: 'Paths', values: hist.counts }], ...(kept.length < final.length ? { note: 'The top 0.5% of outcomes is left off so the shape stays readable.' } : {}) }],
       };
     },
     formulas: [{ name: 'Step', expr: 'S(t+Δt) = S(t) exp[(m - σ²/2)Δt + σ√Δt Z],  m = ln(1 + μ)' }],
@@ -274,10 +279,13 @@ export const portfolio = [
       const run = (rate: number) => { const el = (v.pd * v.lgd) / 100; const pre = L * (rate + v.fees - v.fund - v.opex - el + (v.capital * v.ec) / 100); const after = pre * (1 - (pre > 0 ? v.tax / 100 : 0)); return { el: L * el, pre, after, raroc: after / (L * v.capital) }; };
       const x = run(v.rate);
       const need = (v.hurdle * v.capital) / 100 / (1 - v.tax / 100) - v.fees + v.fund + v.opex + (v.pd * v.lgd) / 100 - (v.capital * v.ec) / 100;
+      const even = near(x.raroc, v.hurdle / 100);
+      // Whole basis points, rounded so that the stated change is enough.
+      const [room, short] = [Math.floor((v.rate - need) * 100 + 1e-6), Math.ceil((need - v.rate) * 100 - 1e-6)];
       return {
-        headline: m('raroc', 'RAROC', x.raroc, 'pct', undefined, x.raroc >= v.hurdle / 100 ? 'good' : 'bad'),
+        headline: m('raroc', 'RAROC', x.raroc, 'pct', undefined, even ? undefined : x.raroc > v.hurdle / 100 ? 'good' : 'bad'),
         metrics: [m('min', 'Loan rate that meets the hurdle', need / 100, 'pct'), m('el', 'Expected loss a year', x.el, 'money0'), m('cap', 'Economic capital', L * v.capital, 'money0'), m('net', 'Risk-adjusted income after tax', x.after, 'money0'), m('eva', 'Economic profit', x.after - (L * v.capital * v.hurdle) / 100, 'money0'), m('roa', 'Return on assets', x.after / v.loan, 'pct')],
-        verdict: x.raroc >= v.hurdle / 100 ? { tone: 'good', title: 'Clears the hurdle', text: `The loan could be priced ${n((v.rate - need) * 100, 0)} bp lower and still qualify.` } : { tone: 'bad', title: 'Misses the hurdle', text: `It needs ${n((need - v.rate) * 100, 0)} bp more yield, or fee business that makes up the difference.` },
+        verdict: even ? { tone: 'neutral', title: 'Meets the hurdle exactly', text: 'The loan earns the hurdle rate and nothing more.' } : x.raroc > v.hurdle / 100 ? { tone: 'good', title: 'Clears the hurdle', text: `The loan could be priced ${room < 1 ? 'less than 1' : n(room, 0)} bp lower and still qualify.` } : { tone: 'bad', title: 'Misses the hurdle', text: `It needs ${n(short, 0)} bp more yield, or fee business that makes up the difference.` },
         charts: [{ type: 'bridge', title: 'From revenue to risk-adjusted income', format: 'money0', steps: [{ label: 'Interest and fees', value: L * (v.rate + v.fees) }, { label: 'Funding', value: -L * v.fund }, { label: 'Operating cost', value: -L * v.opex }, { label: 'Expected loss', value: -x.el }, { label: 'Income on capital', value: (L * v.capital * v.ec) / 100 }, { label: 'Tax', value: x.after - x.pre }, { label: 'Net', value: x.after, total: true }] }, { type: 'line', title: 'RAROC against the loan rate', x: { label: 'Loan rate', format: 'pct' }, y: { label: 'RAROC', format: 'pct' }, series: [{ name: 'RAROC', points: linspace(Math.max(0, v.rate - 3), v.rate + 3, 41).map((r) => [r / 100, run(r).raroc]) }], refs: [{ axis: 'y', value: v.hurdle / 100, label: 'Hurdle' }] }],
       };
     },
@@ -300,10 +308,15 @@ export const portfolio = [
       const done = (contracts * size) / v.exposure;
       const left = Math.sqrt(Math.max(0, variance(done)));
       const sell = (contracts > 0) === (v.side === 'long');
+      const removed = 1 - variance(done) / variance(0);
       return {
         headline: m('n', `Contracts to ${contracts === 0 ? 'trade' : sell ? 'sell' : 'buy'}`, Math.abs(contracts), 'int'),
-        metrics: [m('h', 'Minimum-variance hedge ratio', h, 'num'), m('exact', 'Before rounding', Math.abs(raw), 'num2'), m('eff', 'Variance removed', 1 - variance(done) / variance(0), 'pct'), m('best', 'Best possible (ρ²)', v.rho ** 2, 'pct'), m('vol', 'Volatility left', left, 'pct'), m('before', 'Volatility before', v.sS / 100, 'pct'), m('one', '95% one-day loss after hedging', (v.exposure * left * 1.645) / Math.sqrt(TRADING_DAYS), 'money0'), m('notional', 'Futures notional', Math.abs(contracts) * size, 'money0')],
-        verdict: { tone: v.rho ** 2 >= 0.8 ? 'good' : 'warn', title: v.rho ** 2 >= 0.8 ? 'An effective hedge' : 'Basis risk is large', text: v.rho ** 2 >= 0.8 ? 'It clears the 80% guide often used for hedge accounting.' : `Even a perfect hedge ratio leaves ${p(1 - v.rho ** 2)} of the variance.` },
+        metrics: [m('h', 'Minimum-variance hedge ratio', h, 'num'), m('exact', 'Before rounding', Math.abs(raw), 'num2'), m('eff', 'Variance removed', removed, 'pct'), m('best', 'Best possible (ρ²)', v.rho ** 2, 'pct'), m('vol', 'Volatility left', left, 'pct'), m('before', 'Volatility before', v.sS / 100, 'pct'), m('one', '95% one-day loss after hedging', (v.exposure * left * 1.645) / Math.sqrt(TRADING_DAYS), 'money0'), m('notional', 'Futures notional', Math.abs(contracts) * size, 'money0')],
+        verdict: contracts === 0 ? { tone: near(raw, 0) ? 'neutral' : 'warn', title: 'Nothing to trade', text: near(raw, 0) ? 'The position already has the target beta.' : 'The hedge needs less than half a contract, so rounding leaves the risk as it was.' }
+          : removed < -1e-9 ? { tone: 'bad', title: 'These futures add risk', text: `The variance rises by ${p(-removed)} instead of falling.` }
+          : removed >= 0.8 ? { tone: 'good', title: 'An effective hedge', text: 'It clears the 80% guide often used for hedge accounting.' }
+          : v.rho ** 2 < 0.8 ? { tone: 'warn', title: 'Basis risk is large', text: `Even a perfect hedge ratio leaves ${p(1 - v.rho ** 2)} of the variance.` }
+          : { tone: 'warn', title: 'A partial hedge', text: `It removes ${p(removed)} of the variance, and ${p(v.rho ** 2)} is possible. The target beta or rounding to whole contracts makes the difference.` },
         charts: [{ type: 'line', title: 'Risk against the hedge ratio', x: { label: 'Hedge ratio', format: 'num2' }, y: { label: 'Volatility left', format: 'pct', zero: true }, series: [{ name: 'Hedged volatility', points: linspace(Math.min(0, 2 * h), Math.max(0, 2 * h, 1), 61).map((x) => [x, Math.sqrt(Math.max(0, variance(x)))]) }], refs: [{ axis: 'x', value: done, label: 'Your hedge' }, { axis: 'x', value: 1, label: 'One for one' }] }],
       };
     },

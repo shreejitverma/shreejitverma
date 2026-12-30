@@ -1,4 +1,4 @@
-import { curve } from './shared';
+import { curve, near } from './shared';
 import { bps, choice, date, flag, int, money, num, pct, rows, years } from '../fields';
 import { formatValue, linspace, metric as m, n, p, range } from '../format';
 import { addMonths, daysBetween, findRoots } from '../math/finance';
@@ -93,7 +93,9 @@ export const rates = [
         if (v.callT >= v.t) throw new InputError('The first call must come before maturity.', 'callT');
         ytc = solveYield({ ...terms, t: v.callT, redemption: v.callPrice }, clean);
       }
-      const ytw = ytc === null ? y : Math.min(y, ytc);
+      // Without a solution the yield to call is below -20% (price above the call price) or above 300%.
+      const callWorst = v.callable && (ytc === null ? clean > v.callPrice : ytc < y && !near(ytc, y));
+      const ytw = callWorst ? ytc : y;
       const units = v.holding / v.face;
       const shifts = [-300, -200, -100, -50, 0, 50, 100, 200, 300];
       const at = (s: number) => dirtyPrice(terms, y + s / 1e4) - accrued;
@@ -103,13 +105,13 @@ export const rates = [
         metrics: [
           v.mode === 'price' ? m('ytm', 'Yield to maturity', y, 'pct4') : m('clean', 'Clean price', clean, 'money'),
           m('dirty', 'Invoice (dirty) price', r.price, 'money', 'Clean price plus accrued interest'), m('accrued', 'Accrued interest', accrued, 'money'),
-          m('ytw', 'Yield to worst', ytw, 'pct4'), ...(v.callable ? [m('ytc', 'Yield to first call', ytc, 'pct4')] : []),
+          m('ytw', 'Yield to worst', ytw, 'pct4'), ...(v.callable ? [m('ytc', 'Yield to first call', ytc, 'pct4', ytc === null ? `${callWorst ? 'Below -20%' : 'Above 300%'}, so it is not solved` : undefined)] : []),
           m('current', 'Current yield', (v.face * v.coupon) / 100 / clean, 'pct'),
           m('mod', 'Modified duration', r.modified, 'num2', 'Percent price change for a 1-point yield move'), m('mac', 'Macaulay duration', r.macaulay, 'years'), m('conv', 'Convexity', r.convexity, 'num2'),
           m('dv01', 'DV01 of the holding', r.dv01 * units, 'money', 'Dollar change for a one basis point move'),
         ],
-        verdict: { tone: 'neutral', title: Math.abs(clean - v.face) < 0.005 * v.face ? 'Trades near par' : clean > v.face ? 'Trades at a premium' : 'Trades at a discount', text: `The coupon is ${v.coupon / 100 >= y ? 'at or above' : 'below'} the ${p(y)} yield the market requires.${v.callable && ytc !== null && ytc < y ? ' The issuer has a reason to call, so quote the yield to call.' : ''}` },
-        charts: [{ type: 'line', title: 'Price against yield', x: { label: 'Yield', format: 'pct' }, y: { label: 'Clean price', format: 'money0' }, series: [{ name: 'Actual price', points: grid.map((g) => [g, dirtyPrice(terms, g) - accrued]) }, { name: 'Duration estimate only', points: grid.map((g) => [g, clean - r.modified * r.price * (g - y)]) }], refs: [{ axis: 'x', value: y, label: 'Current yield' }], note: 'The gap between the curve and the straight line is convexity.' }],
+        verdict: { tone: 'neutral', title: Math.abs(clean - v.face) < 0.005 * v.face ? 'Trades near par' : clean > v.face ? 'Trades at a premium' : 'Trades at a discount', text: `The coupon ${near(v.coupon / 100, y) ? 'equals' : v.coupon / 100 > y ? 'is above' : 'is below'} the ${p(y, 4)} yield the market requires.${callWorst ? ` The issuer has a reason to call${ytc === null ? '' : ', so quote the yield to call'}.` : ''}` },
+        charts: [{ type: 'line', title: 'Price against yield', x: { label: 'Yield', format: 'pct' }, y: { label: 'Clean price', format: 'money0' }, series: [{ name: 'Actual price', points: grid.map((g) => [g, dirtyPrice(terms, g) - accrued]) }, { name: 'Duration estimate only', points: grid.map((g) => [g, clean - r.modified * r.price * (g - y)]) }], refs: [{ axis: 'x', value: y, label: 'Yield to maturity' }], note: 'The gap between the curve and the straight line is convexity.' }],
         tables: [{ title: 'Parallel yield shocks', columns: [{ label: 'Shift', format: 'bps' }, { label: 'Yield', format: 'pct' }, { label: 'Clean price', format: 'money' }, { label: 'Change', format: 'pct' }, { label: 'Holding P&L', format: 'money0' }, { label: 'Duration + convexity estimate', format: 'pct' }], rows: shifts.map((s) => [s, y + s / 1e4, at(s), (at(s) - clean) / r.price, (at(s) - clean) * units, -r.modified * (s / 1e4) + 0.5 * r.convexity * (s / 1e4) ** 2]), highlight: [4], note: 'Percent changes are relative to the invoice price.' }],
         warnings: v.callable ? ['Duration here is to maturity. A callable bond near its call price has shorter, and possibly negative-convexity, behavior; use an option-adjusted model to hedge it.'] : [],
       };
@@ -179,7 +181,7 @@ export const rates = [
       });
       const shocks = linspace(-0.02, 0.02, 41);
       return {
-        headline: m('npv', 'Swap value to you', base.value, 'money0', undefined, base.value >= 0 ? 'good' : 'bad'),
+        headline: m('npv', 'Swap value to you', base.value, 'money0', undefined, Math.abs(base.value) < 0.5 ? 'neutral' : base.value > 0 ? 'good' : 'bad'),
         metrics: [m('par', 'Par swap rate', base.par, 'pct4', 'The fixed rate that makes the swap worth zero'), m('dv01', 'DV01', (pv(1e-4).value - pv(-1e-4).value) / 2, 'money0', 'Value change for a 1 bp rise in the zero curve'), m('annuity', 'Annuity factor', base.annuity, 'num'), m('fixed', 'Fixed leg value', (v.notional * v.fixed * base.annuity) / 100, 'money0'), m('float', 'Floating leg value', v.notional * base.floating, 'money0')],
         charts: [
           { type: 'bar', title: 'Projected cash flows by year', x: { label: 'Year' }, y: { label: 'Cash flow', format: 'money0' }, categories: table.map((r) => String(r[0])), series: [{ name: 'Floating leg', values: table.map((r) => sign * r[2]) }, { name: 'Fixed leg', values: table.map((r) => -sign * r[3]) }] },
@@ -231,13 +233,13 @@ export const rates = [
         ? range(0, count - 1).reduce((total, i) => total + step * df(v.expiry + (i + 1) * step) * unit(f, v.expiry + i * step, vol), 0)
         : annuity * unit(f, v.expiry, vol));
       const value = price(f0, vol0);
-      const h = 1e-4;
+      const h = v.model === 'black' ? Math.min(1e-4, f0 / 2) : 1e-4; // Black-76 needs a positive forward
       const volBump = v.model === 'normal' ? 1e-4 : 0.01;
       const grid = linspace(v.model === 'black' ? Math.max(0.0005, f0 - 0.03) : f0 - 0.03, f0 + 0.03, 61);
       const intrinsic = (f: number) => v.notional * annuity * Math.max(sign * (f - k), 0);
       return {
         headline: m('price', 'Premium', value, 'money0'),
-        metrics: [m('bp', 'Premium', (value / v.notional) * 1e4, 'bps', 'Of notional'), m('intrinsic', 'Discounted intrinsic', intrinsic(f0), 'money0'), m('time', 'Time value', value - intrinsic(f0), 'money0'), m('delta', 'Forward DV01', (price(f0 + h, vol0) - price(f0 - h, vol0)) / 2, 'money0', 'Value change for a 1 bp rise in the forward'), m('vega', v.model === 'normal' ? 'Vega per 1 bp of vol' : 'Vega per 1 vol point', price(f0, vol0 + volBump) - value, 'money0'), m('annuity', cap ? 'Annuity of the cap period' : 'Swap annuity', annuity, 'num'), ...(cap ? [m('caplets', 'Quarterly caplets', count, 'int')] : [])],
+        metrics: [m('bp', 'Premium', (value / v.notional) * 1e4, 'bps', 'Of notional'), m('intrinsic', 'Discounted intrinsic', intrinsic(f0), 'money0'), m('time', 'Time value', value - intrinsic(f0), 'money0'), m('delta', 'Forward DV01', ((price(f0 + h, vol0) - price(f0 - h, vol0)) / 2) * (1e-4 / h), 'money0', 'Value change for a 1 bp rise in the forward'), m('vega', v.model === 'normal' ? 'Vega per 1 bp of vol' : 'Vega per 1 vol point', price(f0, vol0 + volBump) - value, 'money0'), m('annuity', cap ? 'Annuity of the cap period' : 'Swap annuity', annuity, 'num'), ...(cap ? [m('caplets', 'Quarterly caplets', count, 'int')] : [])],
         charts: [{ type: 'line', title: 'Premium against the forward rate', x: { label: 'Forward rate', format: 'pct' }, y: { label: 'Value', format: 'money0', zero: true }, series: [{ name: 'Value today', points: grid.map((f) => [f, price(f, vol0)]) }, { name: 'Discounted intrinsic', points: grid.map((f) => [f, intrinsic(f)]) }], refs: [{ axis: 'x', value: k, label: 'Strike' }] }],
         warnings: count * step !== v.tenor ? [`The underlying length was rounded to ${count * step} years to fit whole periods.`] : [],
       };
@@ -291,7 +293,7 @@ export const rates = [
       const T = v.horizon;
       const mean = theta + (r0 - theta) * Math.exp(-k * T);
       const sd = cir ? Math.sqrt((r0 * s * s * (Math.exp(-k * T) - Math.exp(-2 * k * T))) / k + (theta * s * s * (1 - Math.exp(-k * T)) ** 2) / (2 * k)) : s * Math.sqrt((1 - Math.exp(-2 * k * T)) / (2 * k));
-      const feller = 2 * k * theta >= s * s;
+      const feller = 2 * k * theta >= s * s || near(2 * k * theta, s * s, 1e-15);
       return {
         headline: m('mean', `Expected rate in ${n(T)} years`, mean, 'pct'),
         metrics: [m('sd', 'Standard deviation at the horizon', sd, 'pct'), m('half', 'Half-life of a shock', Math.LN2 / k, 'years', 'ln 2 / κ'), m('z10', `${n(T)}-year zero rate`, zero(T), 'pct4', 'Closed form'), m('neg', 'Probability of a negative rate at the horizon', cir ? 0 : sd === 0 ? (mean < 0 ? 1 : 0) : normCdf(-mean / sd), 'pct'), ...(cir ? [m('feller', 'Feller condition', feller ? 'Holds' : 'Fails', 'num', '2κθ ≥ σ² keeps the rate strictly above zero', feller ? 'good' : 'warn')] : [])],
@@ -343,11 +345,11 @@ export const rates = [
       const at = (dd: number, df: number) => v.spot * ((1 + v.rd / 100 + dd) / (1 + v.rf / 100 + df)) ** v.t;
       const shifts = linspace(-0.03, 0.03, 25);
       const tenors = [0.25, 0.5, 1, 2, 3, 5, 10];
-      const mispriced = profit !== null && Math.abs(profit) > v.notional * 1e-5;
+      const gap = v.market / f - 1;
       return {
         headline: m('f', 'No-arbitrage forward', f, 'fx'),
         metrics: [m('prem', 'Forward premium on the foreign currency', f / v.spot - 1, 'pct4'), m('points', 'Forward points', f - v.spot, 'fx'), ...(profit !== null ? [m('gap', 'Quoted minus fair', v.market - f, 'fx'), m('profit', 'Arbitrage profit at maturity', Math.abs(profit), 'money', 'Before transaction costs')] : [])],
-        ...(profit !== null ? { verdict: mispriced ? { tone: 'warn', title: 'The quoted forward breaks parity', text: profit > 0 ? 'Borrow domestic, convert at spot, invest abroad, and sell the proceeds forward.' : 'Borrow foreign, convert at spot, invest at home, and buy the foreign currency forward.' } : { tone: 'good', title: 'The quoted forward is fair', text: 'No covered arbitrage at these rates.' } } : {}),
+        ...(profit !== null ? { verdict: Math.abs(gap) > 1e-5 ? { tone: 'warn', title: 'The quoted forward breaks parity', text: gap > 0 ? 'Borrow domestic, convert at spot, invest abroad, and sell the proceeds forward.' : 'Borrow foreign, convert at spot, invest at home, and buy the foreign currency forward.' } : near(gap, 0) ? { tone: 'good', title: 'The quoted forward is fair', text: 'No covered arbitrage at these rates.' } : { tone: 'good', title: 'The quoted forward is close to fair', text: 'The gap is at most 0.001% of the fair rate, too small to cover normal trading costs.' } } : {}),
         charts: [{ type: 'line', title: 'Forward sensitivity to each interest rate', x: { label: 'Rate change', format: 'pct' }, y: { label: 'Forward rate', format: 'fx' }, series: [{ name: 'Domestic rate moves', points: shifts.map((s) => [s, at(s, 0)]) }, { name: 'Foreign rate moves', points: shifts.map((s) => [s, at(0, s)]) }] }],
         tables: [{ title: 'Forward curve', columns: [{ label: 'Years', format: 'num' }, { label: 'Forward', format: 'fx' }, { label: 'Premium', format: 'pct4' }], rows: tenors.map((t) => { const x = v.spot * ((1 + v.rd / 100) / (1 + v.rf / 100)) ** t; return [t, x, x / v.spot - 1]; }) }],
         steps: [{ label: 'Forward', formula: 'S (1 + r_d)^T / (1 + r_f)^T', calc: `${formatValue(v.spot, 'fx')} × ${n(gd, 6)} / ${n(gf, 6)} = ${formatValue(f, 'fx')}` }],
@@ -361,19 +363,21 @@ export const rates = [
   define({
     slug: 'currency-forward',
     about: 'Prices an FX forward the way dealers do, with simple interest and a day count, and converts between spot and forward in points and pips.',
-    inputs: { start: date('Spot value date', '2027-01-04'), end: date('Forward value date', '2027-07-06'), basis: choice('Price currency day count', '360', { 360: 'Actual/360 (USD, EUR, JPY)', 365: 'Actual/365 (GBP, INR, CAD)' }), basis2: choice('Base currency day count', '360', { 360: 'Actual/360 (USD, EUR, JPY)', 365: 'Actual/365 (GBP, INR, CAD)' }), rp: pct('Price currency rate', 4.3, { min: -5, step: 0.05, help: 'The second currency in the pair: USD in EUR/USD.' }), rb: pct('Base currency rate', 2.4, { min: -5, step: 0.05, help: 'The first currency in the pair: EUR in EUR/USD.' }), dir: choice('Solve for', 'forward', { forward: 'Forward from spot', spot: 'Spot from forward' }), rate: num('Known rate', 1.085, { min: 1e-6, max: 1e7 }), pip: choice('Pip size', '0.0001', { '0.0001': '0.0001 (most pairs)', '0.01': '0.01 (JPY pairs)' }), notional: money('Base currency amount', 1_000_000) },
+    inputs: { start: date('Spot value date', '2027-01-04'), end: date('Forward value date', '2027-07-06'), basis: choice('Price currency day count', '360', { 360: 'Actual/360 (USD, EUR, JPY)', 365: 'Actual/365 (GBP, INR, CAD)' }), basis2: choice('Base currency day count', '360', { 360: 'Actual/360 (USD, EUR, JPY)', 365: 'Actual/365 (GBP, INR, CAD)' }), rp: pct('Price currency rate', 4.3, { min: -5, step: 0.05, help: 'The second currency in the pair: USD in EUR/USD.' }), rb: pct('Base currency rate', 2.4, { min: -5, step: 0.05, help: 'The first currency in the pair: EUR in EUR/USD.' }), dir: choice('Solve for', 'forward', { forward: 'Forward from spot', spot: 'Spot from forward' }), rate: num('Known rate', 1.085, { min: 1e-6, max: 1e7 }), pip: choice('Pip size', '0.0001', { '0.0001': '0.0001 (most pairs)', '0.01': '0.01 (JPY pairs)' }), notional: num('Base currency amount', 1_000_000, { min: 0 }) },
     presets: [{ name: 'EUR/USD 6 months', values: { rate: 1.085, rp: 4.3, rb: 2.4 } }, { name: 'USD/JPY 6 months', values: { rate: 152, rp: 0.5, rb: 4.3, pip: '0.01' } }],
     compute: (v) => {
       const days = daysBetween(v.start, v.end);
       if (days < 1) throw new InputError('The forward date must be after the spot date.', 'end');
-      const factor = (d: number) => (1 + ((v.rp / 100) * d) / Number(v.basis)) / (1 + ((v.rb / 100) * d) / Number(v.basis2));
+      const growth = (rate: number, basis: string, d: number) => 1 + ((rate / 100) * d) / Number(basis);
+      for (const [id, basis] of [['rp', v.basis], ['rb', v.basis2]] as const) if (!(growth(v[id], basis, days) > 1e-9)) throw new InputError('This negative rate uses up the whole balance before the forward date. Raise the rate or choose an earlier date.', id);
+      const factor = (d: number) => growth(v.rp, v.basis, d) / growth(v.rb, v.basis2, d);
       const spot = v.dir === 'forward' ? v.rate : v.rate / factor(days);
       const forward = spot * factor(days);
       const tenors = [1, 2, 3, 6, 9, 12].map((months) => { const d = daysBetween(v.start, addMonths(v.start, months)); return { months, d, f: spot * factor(d) }; });
       return {
         headline: m('out', v.dir === 'forward' ? 'Forward rate' : 'Spot rate', v.dir === 'forward' ? forward : spot, 'fx'),
         metrics: [m('days', 'Days', days, 'int'), m('points', 'Forward points', forward - spot, 'fx'), m('pips', 'Pips', (forward - spot) / Number(v.pip), 'num2'), m('ann', 'Annualized premium', ((forward / spot - 1) * 365) / days, 'pct'), m('value', 'Price currency amount at maturity', v.notional * forward, 'num2', 'In units of the price currency')],
-        verdict: { tone: 'neutral', title: forward >= spot ? 'The base currency trades at a forward premium' : 'The base currency trades at a forward discount', text: 'The currency with the lower interest rate is always worth more forward.' },
+        verdict: near(factor(days), 1, 1e-12) ? { tone: 'neutral', title: 'The forward equals the spot rate', text: 'Both currencies earn the same interest over the period, so there are no forward points.' } : { tone: 'neutral', title: `The base currency trades at a forward ${factor(days) > 1 ? 'premium' : 'discount'}`, text: 'The currency that earns less interest over the period, after its day count, is worth more forward.' },
         charts: [{ type: 'line', title: 'Forward curve', x: { label: 'Months', format: 'int' }, y: { label: 'Rate', format: 'fx' }, series: [{ name: 'Forward', points: [[0, spot], ...tenors.map((t): [number, number] => [t.months, t.f])] }] }],
         tables: [{ title: 'Standard tenors', columns: [{ label: 'Tenor' }, { label: 'Date' }, { label: 'Days', format: 'int' }, { label: 'Forward', format: 'fx' }, { label: 'Pips', format: 'num2' }], rows: tenors.map((t) => [`${t.months} month${t.months > 1 ? 's' : ''}`, addMonths(v.start, t.months), t.d, t.f, (t.f - spot) / Number(v.pip)]) }],
         steps: [{ label: 'Forward', formula: 'S (1 + r_p d/basis) / (1 + r_b d/basis)', calc: `${formatValue(spot, 'fx')} × ${n(factor(days), 8)} = ${formatValue(forward, 'fx')}` }],
@@ -424,9 +428,9 @@ export const rates = [
       return {
         headline: m('fair', 'Fair futures price', fair, quote),
         metrics: [m('gap', 'Quoted minus fair', gap, quote, undefined, tolerance ? 'good' : 'warn'), m('arb', 'Arbitrage value per contract', Math.abs(gap) * v.multiplier, 'money', 'At delivery, before costs'), m('basis', 'Basis (spot minus futures)', v.s - v.market, quote), m('carry', 'Net cost of carry', carry, 'pct'), m('implied', 'Implied repo rate', Math.log(v.market / v.s) / v.t + income / 100, 'pct', 'Financing rate the quoted price implies'), m('notional', 'Notional exposure', v.market * v.multiplier * size, 'money0'), m('lev', 'Leverage on initial margin', need ? (v.market * v.multiplier * size) / need : null, 'x'), m('calls', 'Margin calls on this path', calls, 'int'), m('dep', 'Cash added on this path', deposited, 'money0')],
-        verdict: tolerance ? { tone: 'good', title: 'Priced at fair value', text: 'No carry arbitrage at these inputs.' } : cheap ? { tone: 'warn', title: 'Futures are cheap: reverse cash and carry', text: 'Buy the future, sell the asset short, and lend the proceeds until delivery.' } : { tone: 'warn', title: 'Futures are rich: cash and carry', text: 'Sell the future, borrow, and buy the asset to deliver.' },
+        verdict: near(v.market / fair, 1) ? { tone: 'good', title: 'Priced at fair value', text: 'No carry arbitrage at these inputs.' } : tolerance ? { tone: 'good', title: 'Close to fair value', text: 'The quote is within 0.01% of fair value, a gap that trading costs usually exceed.' } : cheap ? { tone: 'warn', title: 'Futures are cheap: reverse cash and carry', text: 'Buy the future, sell the asset short, and lend the proceeds until delivery.' } : { tone: 'warn', title: 'Futures are rich: cash and carry', text: 'Sell the future, borrow, and buy the asset to deliver.' },
         charts: [
-          { type: 'line', title: 'Fair futures curve', x: { label: 'Years to delivery', format: 'num' }, y: { label: 'Price', format: quote }, series: [{ name: 'Fair price', points: deliveries.map((t) => [t, v.s * Math.exp(carry * t)]) }], refs: [{ axis: 'y', value: v.s, label: 'Spot' }], note: carry >= 0 ? 'Upward sloping: contango.' : 'Downward sloping: backwardation.' },
+          { type: 'line', title: 'Fair futures curve', x: { label: 'Years to delivery', format: 'num' }, y: { label: 'Price', format: quote }, series: [{ name: 'Fair price', points: deliveries.map((t) => [t, v.s * Math.exp(carry * t)]) }], refs: [{ axis: 'y', value: v.s, label: 'Spot' }], note: near(carry, 0) ? 'Flat: the net cost of carry is zero.' : carry > 0 ? 'Upward sloping: contango.' : 'Downward sloping: backwardation.' },
           { type: 'line', title: 'Margin balance on a simulated price path', x: { label: 'Trading day', format: 'int' }, y: { label: 'Account balance', format: 'money0' }, series: [{ name: 'Balance after any top-up', points: path.map((r) => [r[0] as number, r[3] as number]) }], refs: [{ axis: 'y', value: floor, label: 'Maintenance' }], note: 'One random path. Change the seed for another.' },
         ],
         tables: [{ title: 'Daily settlement', columns: [{ label: 'Day', format: 'int' }, { label: 'Settlement', format: quote }, { label: 'Day P&L', format: 'money0' }, { label: 'Balance', format: 'money0' }, { label: 'Margin call', format: 'money0' }], rows: path }],

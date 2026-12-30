@@ -10,6 +10,7 @@ This document explains how they are built, how to add one, and what has to be up
 | `app/lib/simulations/catalog.ts` | Titles, summaries, categories, search keywords, and role tracks. No formulas, so it is cheap to import. |
 | `app/lib/simulations/defs/*.ts` | The models: typed inputs, a pure `compute`, presets, formulas, insights, assumptions, and sources. Each file is one code-split chunk. |
 | `app/lib/simulations/math/*.ts` | Distributions, linear algebra, time value of money, and option pricing. |
+| `app/lib/simulations/guides/*.ts` | The written guide on each page: the idea, how it works, a worked example, where it is used, and common mistakes. Rendered on the server only, so the text is never in the client bundle. |
 | `app/lib/simulations/fields.ts` | Input types, and the only parser for form text, share links, API parameters, and MCP arguments. |
 | `app/lib/simulations/analysis.ts` | Sensitivity, input ranking, and goal seek. They work on any model because they only call `compute`. |
 | `app/lib/simulations/api.ts` | Listing, describing, and running a simulation for the JSON API, MCP, and WebMCP. |
@@ -22,9 +23,19 @@ One definition drives every surface, so the page, the API, and the tests cannot 
 1. Add a `define({ ... })` entry to the right file in `defs/`.
    Percent inputs are entered as `5` and divided by 100 in `compute`; results with a `pct` format are decimals.
 2. Add its row to `catalog.ts`, and raise the count in `tests/unit/simulations-catalog.test.ts`.
-3. Add an accuracy test to `tests/unit/simulations-accuracy.test.ts` with an expected value from outside this codebase: a published example, a reference library, or an identity that must hold.
-4. Run `npm test`.
+3. Write its guide in the matching file in `guides/`.
+   Never type a figure from the model into the worked example: use a token, as described below.
+4. Add an accuracy test to `tests/unit/simulations-accuracy.test.ts` with an expected value from outside this codebase: a published example, a reference library, or an identity that must hold.
+5. Run `npm test`.
    Every simulation is run on its defaults, its presets, and random inputs, and must give either a clean result or an `InputError` that says what to change.
+
+Guide text takes its figures from the model's default run, so the text and the simulation cannot disagree:
+
+- `{call}` is the result metric with the id `call`, and `{abs.loss}` is a metric without its minus sign.
+- `{in.sigma}` is the default of the input `sigma`. For a table input it is the number of rows.
+- Units come out as words ("7.89 years", "1.36 times"), so the sentence must not repeat them.
+- A token that names nothing fails the tests and the build.
+- Words around a figure can still go stale. After changing a default or a formula, reread the worked example.
 
 Rules for `compute`:
 
@@ -57,6 +68,7 @@ Commas are accepted only between thousands, Western (1,250,000) or Indian (12,50
 | India: SSY interest rate | `defs/regional.ts` | Every quarter |
 | India: EPF interest rate and wage ceiling | `defs/regional.ts` | When EPFO notifies a change |
 | US merger review thresholds | `defs/corporate.ts` | When the DOJ and FTC revise the guidelines |
+| Rules quoted in the written guides | `guides/*.ts`, mostly `guides/regional.ts` | With every change above: only model figures update themselves |
 
 ## API
 
