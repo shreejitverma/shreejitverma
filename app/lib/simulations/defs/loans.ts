@@ -59,10 +59,14 @@ export const loans = [
       const saving = payment(loan, v.rate / 1200, count) - pi;
       const at = Math.min(v.when, list.length);
       const balance = list[at - 1].closing;
-      const left = count - at;
-      const fresh = left > 0 && balance > 0 ? payment(balance, v.refi / 1200, left) : 0;
-      const refiSave = balance > 0 && left > 0 ? pi - fresh : 0;
-      const refiInterest = balance > 0 && left > 0 ? amortize(balance, r, left, undefined, pi).reduce((t, q) => t + q.interest, 0) - amortize(balance, v.refi / 1200, left).reduce((t, q) => t + q.interest, 0) - v.cost : 0;
+      // Both loans pay the same extra and end on the same date, so only the
+      // rate differs. `left` is the exact payoff time, in fractional months.
+      const paid = pi + v.extra;
+      const left = r === 0 ? balance / paid : -Math.log1p((-balance * r) / paid) / Math.log1p(r);
+      const fresh = balance > 0 ? payment(balance, v.refi / 1200, left) : paid;
+      const refiSave = Math.abs(paid - fresh) < 0.01 ? 0 : paid - fresh;
+      const rest = list.slice(at);
+      const refiInterest = balance > 0 ? total(rest, 'interest') - total(amortize(balance, v.refi / 1200, rest.length, undefined, fresh), 'interest') - v.cost : 0;
       return {
         headline: m('all', 'Monthly housing payment', house, 'money', 'Before any extra principal'),
         metrics: [m('pi', 'Principal and interest', pi, 'money'), m('loan', 'Loan amount', loan, 'money0'), m('cash', 'Cash needed for down payment and points', v.price - loan + pointsCost, 'money0'), m('int', 'Total interest', total(list, 'interest'), 'money0'), m('pmiend', 'PMI can end after', v.down < 20 ? drop : 0, 'months', v.down < 20 ? 'When the balance reaches 80% of the price' : 'Not required at 20% down'), m('front', 'Housing share of income', front, 'pct', 'Lenders like 28% or less', front > 0.28 ? 'warn' : 'good'), m('back', 'Total debt share of income', back, 'pct', 'Many programs stop at 43% to 50%', back > 0.43 ? 'bad' : back > 0.36 ? 'warn' : 'good'), ...(v.points > 0 ? [m('pt', 'Points break even after', saving > 0 ? pointsCost / saving : null, 'months')] : []), m('refi', 'Refinance saves a month', refiSave, 'money'), m('rbe', 'Refinance breaks even after', refiSave > 0 ? v.cost / refiSave : null, 'months'), m('rnet', 'Refinance lifetime saving, net', refiInterest, 'money0', 'Same payoff date, after costs')],
@@ -71,7 +75,7 @@ export const loans = [
       };
     },
     formulas: [{ name: 'Payment', expr: 'L r / (1 - (1 + r)^-n)' }, { name: 'Refinance break-even', expr: 'Closing costs / Monthly saving' }],
-    insights: ['In the first month of a 30-year loan at 6.4%, about 85 cents of each dollar goes to interest.', 'Refinancing into a fresh 30-year term lowers the payment partly by restarting the clock. This test keeps the original payoff date so the saving is real.', 'PMI ends automatically at 78% of the original value, but you can ask at 80%.'],
+    insights: ['In the first month of a 30-year loan at 6.4%, about 85 cents of each dollar goes to interest.', 'Refinancing into a fresh 30-year term lowers the payment partly by restarting the clock. This test keeps the payoff date you are already on, extra payments included, so the saving is real.', 'PMI ends automatically at 78% of the original value, but you can ask at 80%.'],
     assumptions: ['Fixed rate. Tax and insurance stay flat; in practice they rise. PMI rules shown are for conventional loans, not FHA.', 'Rates and costs are your inputs, not live quotes.'],
     sources: [{ label: 'CFPB: when PMI can be removed', url: 'https://www.consumerfinance.gov/ask-cfpb/when-can-i-remove-private-mortgage-insurance-pmi-from-my-loan-en-202/' }],
   }),

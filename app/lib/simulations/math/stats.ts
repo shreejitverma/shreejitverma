@@ -1,7 +1,7 @@
 // Probability distributions, accurate to roughly 1e-12 in the central range.
 // Everything reduces to two special functions, the regularized incomplete
 // gamma and beta, so the normal, t, chi-square, F, Poisson, and binomial CDFs
-// share one tested core. tests/unit/simulations-math.test.ts checks them
+// share one tested core. tests/unit/simulations-accuracy.test.ts checks them
 // against SciPy reference values.
 
 const EPS = 1e-15;

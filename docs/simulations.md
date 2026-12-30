@@ -43,7 +43,7 @@ Pasted data is parsed in the browser. It is never uploaded and never put in a sh
 | What | Where | When |
 |---|---|---|
 | US tax brackets, standard deduction, capital gains bands | `app/lib/simulations/us-tax.ts` | October or November, after the IRS revenue procedure |
-| 401(k), catch-up, and section 415(c) limits | `app/lib/simulations/us-tax.ts` | November, after the IRS notice |
+| 401(k), catch-up, section 415(c), section 401(a)(17) compensation, and IRA limits | `app/lib/simulations/us-tax.ts` | November, after the IRS notice |
 | Social Security wage base | `app/lib/simulations/us-tax.ts` | October, after the SSA announcement |
 | India: TDS rates and limits | `defs/regional.ts` | After the Union Budget in February |
 | India: SSY interest rate | `defs/regional.ts` | Every quarter |
@@ -56,4 +56,5 @@ Pasted data is parsed in the browser. It is never uploaded and never put in a sh
 - `GET /api/simulations/<slug>?describe` returns the inputs, units, formulas, and assumptions.
 - `GET /api/simulations/<slug>?<input>=<value>` runs it. Anything left out uses its default.
 
-The server caps simulated paths at 1,000 and time steps at 260 per request, to stay far inside the Worker's CPU limit.
+The server caps the inputs named `paths` at 1,000 and `steps` at 260 per request, to stay far inside the Worker's CPU limit.
+Delta hedging's `rebalances` (at most 500) is deliberately not capped, because a full run stays far below the Worker's 5 s CPU limit.

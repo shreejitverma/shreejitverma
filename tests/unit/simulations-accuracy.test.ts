@@ -62,6 +62,19 @@ describe('time value of money', () => {
     expect(irr([100, 100])).toBeNull();
   });
   it('XIRR matches an independent root', () => near(run('xirr').get('xirr'), 0.09811531789930196, 1e-9));
+  it('refinancing at the same rate saves nothing, with or without extra principal', () => {
+    for (const extra of [0, 500]) {
+      const r = run('mortgage', { rate: 6.4, refi: 6.4, extra, cost: 7_500 });
+      expect(r.get('refi')).toBe(0);
+      expect(r.metrics.find((x) => x.id === 'rbe')!.value).toBeNull();
+      near(r.get('rnet'), -7_500, 1e-9);
+    }
+  });
+  it('a CD pays the penalty only when it is broken before maturity', () => {
+    const cd = (out: number) => run('certificate-of-deposit', { amount: 20_000, rate: 4.2, comp: '365', t: 6, unit: 'months', penalty: 180, out });
+    for (const out of [6, 9]) near(cd(out).get('early'), 20_000 * (1 + 0.042 / 365) ** 182.5, 1e-12);
+    near(cd(5).get('early'), 20_000 * (1 + 0.042 / 365) ** ((365 * 5) / 12) - (20_000 * 0.042 * 180) / 365, 1e-12);
+  });
   it('schedules repay exactly what was lent', () => {
     for (const extra of [0, 317]) {
       const rows = amortize(250_000, 0.055 / 12, 360, () => extra);
@@ -199,6 +212,21 @@ describe('portfolio and trading', () => {
     near(1 / e.get('half'), 0.6070761632470627, 1e-9);
   });
   it('Avellaneda-Stoikov spread matches the closed form', () => near(run('market-making', { paths: 50 }).get('spread'), 0.1 * 4 + 20 * Math.log(1 + 0.1 / 1.5), 1e-12));
+  it('pairs trading re-arms once the spread crosses back after a stop, even with exit at 0', () => {
+    // In training the spread cycles +1, +1, -1, -1 around a hedge ratio of
+    // exactly 1, so its mean is 0. Then: enter at 3, stop at 5, stay out at 3,
+    // cross zero, and enter at 3 again. That is two trades.
+    const wave = [1, 1, -1, -1];
+    const later = [0, 3, 5, 3, -0.5, 3, -0.5];
+    const lines = Array.from({ length: 100 }, (_, i) => {
+      const b = 4 + (i % 2 ? -0.01 : 0.01);
+      const spread = 0.01 * (i < 40 ? wave[i % 4] : (later[i - 40] ?? 0));
+      return `d${i},${Math.exp(b + spread)},${Math.exp(b)}`;
+    });
+    const r = run('pairs-trading', { csv: ['date,A,B', ...lines].join('\n'), train: 40, entry: 2, exit: 0, stop: 4 });
+    near(r.get('beta'), 1, 1e-9);
+    expect(r.get('trades')).toBe(2);
+  });
   it('Kelly: a 60% even-money coin says 20%; half Kelly keeps about 75% of growth', () => {
     near(run('kelly-criterion', { mode: 'bet', prob: 60, odds: 1 }).get('full'), 0.2, 1e-12);
     near(run('kelly-criterion', { mode: 'invest', mu: 5, sigma: 16, fraction: 50 }).get('share'), 0.75, 1e-12);
@@ -225,6 +253,17 @@ describe('banking and corporate finance', () => {
   it('DCF: no growth, no reinvestment is a perpetuity', () => {
     const v = run('dcf-valuation', { revenue: 1000, g1: 0, gN: 0, m1: 20, mN: 20, da: 0, capex: 0, nwc: 0, sbc: 0, tax: 25, wacc: 10, g: 0, mid: false, debt: 0, shares: 100 });
     near(v.get('ev'), 1500, 1e-10); near(v.get('share'), 15, 1e-10);
+  });
+  it('DCF: the implied exit multiple gives back the same value and growth', () => {
+    for (const mid of [true, false]) {
+      const growth = run('dcf-valuation', { tv: 'growth', g: 2.5, mid });
+      const multiple = run('dcf-valuation', { tv: 'multiple', exit: growth.get('im'), mid });
+      near(multiple.get('ev'), growth.get('ev'), 1e-10); near(multiple.get('ig'), 0.025, 1e-9);
+    }
+  });
+  it('IPO: a flat open is neither a pop nor a broken deal', () => {
+    expect([12, 0, -12].map((pop) => run('ipo-pricing', { pop }).verdict!.tone)).toEqual(['warn', 'neutral', 'bad']);
+    expect(run('ipo-pricing', { pop: 0 }).get('left')).toBe(0);
   });
   it('LBO: with no debt, fees, or growth, IRR is the cash yield plus nothing', () => {
     const v = run('lbo-model', { ebitda: 100, revenue: 500, entry: 10, exit: 10, tl: 0, notes: 0, fees: 0, minCash: 0, roll: 0, g: 0, margin: 0, da: 0, capex: 0, nwc: 0, tax: 0, pool: 0, hold: 5 });
@@ -282,6 +321,13 @@ describe('US and Indian rules', () => {
   });
   it('gains stacked in the 0% band are untaxed', () => { const t = run('us-income-tax', { year: '2027', wages: 0, other: 0, gains: 60_000, pretax: 0, cafeteria: 0, state: 0 }); expect(t.get('fed')).toBe(0); });
   it('401(k) contributions stop at the IRS limit', () => { near(run('us-401k', { year: '2027', salary: 400_000, pctOwn: 20 }).get('mine'), 25_500, 1e-12); near(run('us-401k', { year: '2027', salary: 400_000, pctOwn: 20, age: 61 }).get('mine'), 37_250, 1e-12); });
+  it('401(k) match counts pay only up to the section 401(a)(17) limit', () => {
+    const plan = { salary: 400_000, match: 50, upTo: 6 };
+    near(run('us-401k', { ...plan, year: '2026' }).get('match'), 10_800, 1e-12); // 50% of 6% of 360,000
+    near(run('us-401k', { ...plan, year: '2027' }).get('match'), 11_250, 1e-12); // 50% of 6% of 375,000
+    near(run('us-401k', { ...plan, year: '2026', pctOwn: 3 }).get('missed'), 4_800, 1e-12); // 10,800 less 50% of 12,000
+    expect(run('us-401k', { ...plan, year: '2026', pctOwn: 5.4 }).get('missed')).toBe(0); // 21,600 is 6% of 360,000
+  });
   it('Roth and traditional tie when nothing separates them', () => {
     const r = run('roth-vs-traditional', { now: 22, later: 22, drag: 0, cg: 0 });
     expect(r.get('diff')).toBeLessThan(1e-6 * r.get('roth'));
@@ -306,6 +352,22 @@ describe('statistics', () => {
 describe('pasted data', () => {
   const rows = Array.from({ length: 12 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')},${100 + i},"${50 - i}"`).join('\n');
   it('reads dates, quotes, and prices', () => { const d = parseSeries(`date,A,B\n${rows}`, 'prices', 2); expect(d.names).toEqual(['A', 'B']); expect(d.returns[0]).toHaveLength(11); near(d.returns[0][0], 0.01, 1e-12); });
+  it('reads quoted thousands as the number shown, in any column', () => {
+    const quoted = Array.from({ length: 12 }, (_, i) => `"4,${742 + i}.83","1,00,${100 + i}"`);
+    const dated = parseSeries(['Date,A,B', ...quoted.map((row, i) => `d${i},${row}`)].join('\n'), 'prices', 2);
+    expect(dated.names).toEqual(['A', 'B']);
+    expect(dated.prices.map((p) => p.slice(0, 2))).toEqual([[4742.83, 4743.83], [100_100, 100_101]]);
+    expect(parseSeries(['A,B', ...quoted].join('\n'), 'prices', 2).prices).toEqual(dated.prices);
+  });
+  it('keeps an empty corner cell in tab-separated data', () => {
+    const d = parseSeries(['\tA\tB', ...Array.from({ length: 12 }, (_, i) => `d${i}\t${100 + i}\t${50 + i}`)].join('\n'), 'prices', 2);
+    expect(d.names).toEqual(['A', 'B']); expect(d.prices[0][0]).toBe(100);
+  });
+  it('refuses rows that do not line up with the header, and decimal commas', () => {
+    expect(() => parseSeries(`date,A,B\n${rows.replace(',105,', ',4,742.83,')}`, 'prices', 2)).toThrow(/Row 7 has 4 cells, but the header has 3/);
+    expect(() => parseSeries(`date,A,B\n${rows.replace(',105,"45"', ',105')}`, 'prices', 2)).toThrow(/Row 7 has 2 cells/);
+    expect(() => parseSeries(`date,A,B\n${rows.replace(',105,', ',"4.742,83",')}`, 'prices', 2)).toThrow(/Row 7, column "A" is not a number/);
+  });
   it('explains bad cells, short data, and mislabeled returns', () => {
     expect(() => parseSeries(`date,A,B\n${rows.replace('105', 'n/a')}`, 'prices', 2)).toThrow(/Row 7, column "A" is not a number/);
     expect(() => parseSeries('A,B\n1,2', 'prices', 2)).toThrow(/at least 11 rows/);

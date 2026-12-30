@@ -4,6 +4,7 @@ import { MODULES } from '@/app/lib/simulations/registry';
 import { defaultsOf, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
 import { InputError, type AnyDefinition, type Result, type Values } from '@/app/lib/simulations/types';
 import { mulberry32 } from '@/app/lib/simulations/math/random';
+import { chartData } from '@/app/simulations/components/Charts';
 
 const definitions = new Map<string, AnyDefinition>();
 beforeAll(async () => {
@@ -23,6 +24,7 @@ function problems(result: Result): string[] {
     if (chart.type === 'line' || chart.type === 'scatter') {
       const series = chart.type === 'line' ? chart.series : [...chart.groups, ...(chart.lines ?? [])];
       for (const s of series) for (const [x, y] of s.points) if (!Number.isFinite(x) || (y !== null && !Number.isFinite(y))) { out.push(`${at}: ${s.name} has a non-finite point (${x}, ${y})`); break; }
+      if (chart.type === 'line' && !chartData(chart).rows.length) out.push(`${at}: empty data table`);
       if (chart.type === 'line') for (const ref of chart.refs ?? []) if (bad(ref.value)) out.push(`${at}: reference ${ref.label} is NaN`);
       if (new Set(series.map((s) => s.name)).size !== series.length) out.push(`${at}: duplicate series names`);
     }

@@ -183,17 +183,18 @@ export const quant = [
       const lag = ols(inside.slice(1).map((x, i) => x - inside[i]), [inside.slice(0, -1)])!;
       const speed = lag.coefficients[1];
       const halfLife = speed < 0 && speed > -1 ? Math.LN2 / -Math.log1p(speed) : null;
-      let [pos, blocked, equity, trades, wins, open] = [0, false, 0, 0, 0, 0];
+      let [pos, stopped, equity, trades, wins, open] = [0, 0, 0, 0, 0, 0];
       const gross = 1 + Math.abs(beta);
       const daily: number[] = [];
       const line: [number, number][] = [[cut, 0]];
       const fee = (v.cost / 1e4) * gross;
       for (let i = cut + 1; i < z.length; i++) {
         // Position was chosen on yesterday's close, so there is no look-ahead.
+        // `stopped` is the side of a stop-out, kept until z is back at the exit band.
         let pnl = pos * (spread[i] - spread[i - 1]);
         const before = pos;
-        if (pos !== 0 && (Math.abs(z[i]) >= v.stop || pos * z[i] >= -v.exit)) { blocked = Math.abs(z[i]) >= v.stop; pos = 0; }
-        else if (pos === 0) { if (blocked && Math.abs(z[i]) < v.exit) blocked = false; if (!blocked && Math.abs(z[i]) >= v.entry && Math.abs(z[i]) < v.stop) pos = -Math.sign(z[i]); }
+        if (pos !== 0 && (Math.abs(z[i]) >= v.stop || pos * z[i] >= -v.exit)) { stopped = Math.abs(z[i]) >= v.stop ? Math.sign(z[i]) : 0; pos = 0; }
+        else if (pos === 0) { if (stopped * z[i] <= v.exit) stopped = 0; if (!stopped && Math.abs(z[i]) >= v.entry && Math.abs(z[i]) < v.stop) pos = -Math.sign(z[i]); }
         if (pos !== before) { pnl -= fee; if (before === 0) { open = equity; trades++; } }
         equity += pnl / gross;
         if (before !== 0 && pos === 0 && equity > open) wins++;
@@ -260,7 +261,7 @@ export const quant = [
       if (v.a * dt > 1) throw new InputError('More than one order arrives per step. Use more time steps or a lower arrival rate.', 'steps');
       const spreadAt = (left: number) => v.gamma * v.sigma ** 2 * left + (2 / v.gamma) * Math.log(1 + v.gamma / v.k);
       const average = mean(range(0, v.steps - 1).map((i) => spreadAt(1 - i * dt)));
-      const run = (skew: boolean, seed: number) => {
+      const run = (skew: boolean, seed: number, record = false) => {
         const draw = normalSampler(seed);
         let [s, q, cash, fills] = [v.s, 0, 0, 0];
         const trace: { t: number; s: number; bid: number; ask: number; q: number; pnl: number }[] = [];
@@ -274,11 +275,11 @@ export const quant = [
           if (u1 < chance(ask - s)) { q--; cash += ask; fills++; }
           if (u2 < chance(s - bid)) { q++; cash -= bid; fills++; }
           s += v.sigma * Math.sqrt(dt) * draw();
-          trace.push({ t: i * dt, s, bid, ask, q, pnl: cash + q * s });
+          if (record) trace.push({ t: i * dt, s, bid, ask, q, pnl: cash + q * s });
         }
         return { pnl: cash + q * s, q, fills, trace };
       };
-      const smart = range(1, v.paths).map((i) => run(true, v.seed * 7919 + i));
+      const smart = range(1, v.paths).map((i) => run(true, v.seed * 7919 + i, i === 1));
       const plain = range(1, v.paths).map((i) => run(false, v.seed * 7919 + i));
       const show = smart[0].trace;
       const stats = (list: typeof smart) => { const x = list.map((y) => y.pnl); const sorted = [...x].sort((a, b) => a - b); return { mean: mean(x), sd: stdev(x), low: quantileSorted(sorted, 0.05), q: Math.sqrt(mean(list.map((y) => y.q ** 2))), fills: mean(list.map((y) => y.fills)) }; };

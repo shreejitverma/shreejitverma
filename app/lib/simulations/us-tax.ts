@@ -18,6 +18,7 @@ interface TaxYear {
   catchUp50: number;
   catchUp60: number; // ages 60 to 63
   additions: number; // section 415(c)
+  compensation: number; // section 401(a)(17), the most pay a plan may count
   ira: number;
 }
 
@@ -26,13 +27,13 @@ export const US_TAX: Record<string, TaxYear> = {
     brackets: { single: [12_400, 50_400, 105_700, 201_775, 256_225, 640_600], joint: [24_800, 100_800, 211_400, 403_550, 512_450, 768_700], head: [17_700, 67_450, 105_700, 201_750, 256_200, 640_600] },
     standard: { single: 16_100, joint: 32_200, head: 24_150 },
     gains: { single: [49_450, 545_500], joint: [98_900, 613_700], head: [66_200, 579_600] },
-    wageBase: 184_500, deferral: 24_500, catchUp50: 8_000, catchUp60: 11_250, additions: 72_000, ira: 7_500,
+    wageBase: 184_500, deferral: 24_500, catchUp50: 8_000, catchUp60: 11_250, additions: 72_000, compensation: 360_000, ira: 7_500,
   },
   2027: {
     brackets: { single: [12_800, 52_025, 109_125, 208_325, 264_550, 661_375], joint: [25_600, 104_050, 218_250, 416_650, 529_100, 793_650], head: [18_250, 69_650, 109_100, 208_300, 264_550, 661_350] },
     standard: { single: 16_600, joint: 33_200, head: 24_925 },
     gains: { single: [51_050, 563_200], joint: [102_100, 633_600], head: [68_350, 598_400] },
-    wageBase: 192_300, deferral: 25_500, catchUp50: 8_500, catchUp60: 11_750, additions: 75_000, ira: 7_500,
+    wageBase: 192_300, deferral: 25_500, catchUp50: 8_500, catchUp60: 11_750, additions: 75_000, compensation: 375_000, ira: 7_500,
   },
 };
 

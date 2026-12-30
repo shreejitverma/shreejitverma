@@ -67,7 +67,8 @@ export const banking = [
       const rowsNow = forecast();
       const base = value(rowsNow, wacc, terminal);
       const last = rowsNow.at(-1)!;
-      const impliedMultiple = base.tv / last.ebitda;
+      // Restated from mid-year to the year-end sale an exit multiple assumes.
+      const impliedMultiple = (base.tv * (v.mid ? Math.sqrt(1 + wacc) : 1)) / last.ebitda;
       const impliedGrowth = v.tv === 'multiple' ? (base.tv * wacc - last.fcf * (v.mid ? Math.sqrt(1 + wacc) : 1)) / (base.tv + last.fcf * (v.mid ? Math.sqrt(1 + wacc) : 1)) : v.g / 100;
       // The growth shift, applied every year, that justifies today's price.
       let [lo, hi] = [-0.4, 0.6];
@@ -337,8 +338,8 @@ export const banking = [
       const profitShort = exercised ? 0 : shoe * (offer - close);
       return {
         headline: m('offer', 'Offer price', offer, 'money'),
-        metrics: [m('fair', 'Fair value per share', fair, 'money'), m('net', 'Net proceeds to the company', net, 'money'), m('sell', 'Net proceeds to selling holders', v.secondary * offer * (1 - v.spread / 100), 'money'), m('cap', 'Market value at the first close', total * close, 'money0'), m('left', 'Money left on the table', left, 'money', 'Shares sold × first-day gain', left > 0 ? 'warn' : undefined), m('fees', 'Underwriting fees', sold * offer * (v.spread / 100), 'money'), m('float', 'Free float', sold / total, 'pct'), m('dil', 'Dilution to existing holders', newShares / total, 'pct'), m('shoe', 'Greenshoe shares', shoe, 'num2', exercised ? 'Exercised: the stock is above the offer' : 'Not exercised: underwriters buy in the market to support the price')],
-        verdict: left > 0 ? { tone: 'warn', title: `${n(left, 1)} went to first-day buyers`, text: `That is ${p(left / (sold * offer * (v.spread / 100)), 0)} of what the bankers were paid in fees.` } : { tone: 'bad', title: 'The deal broke issue', text: `The syndicate covers its ${n(shoe, 2)}-share short below the offer price, which supports the stock and earns ${n(profitShort, 2)}.` },
+        metrics: [m('fair', 'Fair value per share', fair, 'money'), m('net', 'Net proceeds to the company', net, 'money'), m('sell', 'Net proceeds to selling holders', v.secondary * offer * (1 - v.spread / 100), 'money'), m('cap', 'Market value at the first close', total * close, 'money0'), m('left', 'Money left on the table', left, 'money', 'Shares sold × first-day gain', left > 0 ? 'warn' : undefined), m('fees', 'Underwriting fees', sold * offer * (v.spread / 100), 'money'), m('float', 'Free float', sold / total, 'pct'), m('dil', 'Dilution to existing holders', newShares / total, 'pct'), m('shoe', 'Greenshoe shares', shoe, 'num2', exercised ? 'Exercised: the stock is at or above the offer' : 'Not exercised: underwriters buy in the market to support the price')],
+        verdict: v.pop > 0 ? { tone: 'warn', title: `${n(left, 1)} went to first-day buyers`, text: `That is ${p(left / (sold * offer * (v.spread / 100)), 0)} of what the bankers were paid in fees.` } : v.pop === 0 ? { tone: 'neutral', title: 'The stock closed at the offer price', text: 'First-day buyers gained nothing, and the underwriters have no price to support.' } : { tone: 'bad', title: 'The deal broke issue', text: `The syndicate covers its ${n(shoe, 2)}-share short below the offer price, which supports the stock and earns ${n(profitShort, 2)}.` },
         charts: [{ type: 'split', title: 'Ownership after the IPO', format: 'num2', parts: [{ label: 'Existing holders', value: v.existing - v.secondary }, { label: 'IPO investors', value: sold }] }, { type: 'line', title: 'Cost of underpricing', x: { label: 'First-day return', format: 'pct' }, y: { label: 'Money left on the table', format: 'money0' }, series: [{ name: 'Left on the table', points: linspace(0, 1, 41).map((x) => [x, (base + shoe) * offer * x]) }], refs: [{ axis: 'x', value: Math.max(0, v.pop / 100), label: 'This deal' }] }],
         warnings: v.secondary > v.existing ? ['Holders cannot sell more shares than exist.'] : [],
       };

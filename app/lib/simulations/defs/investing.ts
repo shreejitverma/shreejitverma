@@ -190,12 +190,13 @@ export const investing = [
       const simple = (t: number) => v.amount * (1 + (v.rate / 100) * t);
       const final = grow(years);
       const interest = final - v.amount;
-      const early = Math.min(years, v.out / 12);
-      const kept = grow(early) - (v.amount * (v.rate / 100) * v.penalty) / 365;
+      const matured = v.out / 12 >= years;
+      const early = matured ? years : v.out / 12;
+      const kept = grow(early) - (matured ? 0 : (v.amount * (v.rate / 100) * v.penalty) / 365);
       const saved = v.amount * (1 + v.alt / 100) ** early;
       return {
         headline: m('final', 'Value at maturity', final, 'money'),
-        metrics: [m('int', 'Interest earned', interest, 'money'), m('apy', 'APY', (1 + v.rate / 100 / k) ** k - 1, 'pct'), m('simple', 'Interest if it were simple', simple(years) - v.amount, 'money'), m('extra', 'Gain from compounding', final - simple(years), 'money'), m('tax', 'After-tax interest', interest * (1 - v.tax / 100), 'money'), m('early', `Value if withdrawn after ${v.out} months`, kept, 'money'), m('vs', 'Early withdrawal against savings', kept - saved, 'money', undefined, kept >= saved ? 'good' : 'warn')],
+        metrics: [m('int', 'Interest earned', interest, 'money'), m('apy', 'APY', (1 + v.rate / 100 / k) ** k - 1, 'pct'), m('simple', 'Interest if it were simple', simple(years) - v.amount, 'money'), m('extra', 'Gain from compounding', final - simple(years), 'money'), m('tax', 'After-tax interest', interest * (1 - v.tax / 100), 'money'), m('early', matured ? 'Value withdrawn at maturity' : `Value if withdrawn after ${v.out} months`, kept, 'money', matured ? 'The CD has matured by then, so there is no penalty' : undefined), m('vs', matured ? 'Held to maturity against savings' : 'Early withdrawal against savings', kept - saved, 'money', undefined, kept >= saved ? 'good' : 'warn')],
         charts: [{ type: 'line', title: 'Growth to maturity', x: { label: 'Months', format: 'num' }, y: { label: 'Balance', format: 'money0' }, series: [{ name: 'Compound', points: linspace(0, years, 41).map((t) => [t * 12, grow(t)]) }, { name: 'Simple', points: linspace(0, years, 41).map((t) => [t * 12, simple(t)]) }, { name: 'Savings account', points: linspace(0, years, 41).map((t) => [t * 12, v.amount * (1 + v.alt / 100) ** t]) }] }],
         warnings: v.amount > 250_000 ? ['US deposit insurance covers $250,000 per depositor, per bank, per ownership category.'] : [],
       };

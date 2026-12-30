@@ -60,7 +60,8 @@ export const regional = [
           const pay = v.salary * (1 + v.raise / 100) ** k;
           const catchUp = a >= 60 && a <= 63 ? L.catchUp60 : a >= 50 ? L.catchUp50 : 0;
           const mine = Math.min((pay * own) / 100, (L.deferral + catchUp) * up);
-          const theirs = withMatch ? Math.min((Math.min(mine, (pay * v.upTo) / 100) * v.match) / 100, Math.max(0, L.additions * up - Math.min(mine, L.deferral * up))) : 0;
+          const counted = Math.min(pay, L.compensation * up);
+          const theirs = withMatch ? Math.min((Math.min(mine, (counted * v.upTo) / 100) * v.match) / 100, Math.max(0, L.additions * up - Math.min(mine, L.deferral * up))) : 0;
           const gain = x * growth + ((mine + theirs) * growth) / 2;
           x += mine + theirs + gain;
           list.push([a + 1, pay, mine, theirs, gain, x]);
@@ -69,29 +70,30 @@ export const regional = [
       };
       const list = run(v.pctOwn, true);
       const last = list.at(-1)![5];
-      const full = Math.max(v.pctOwn, v.upTo);
-      const best = run(full, true).at(-1)![5];
+      // Above the IRS pay limit, a smaller share of salary earns the full match.
+      const need = (v.upTo * Math.min(v.salary, L.compensation)) / v.salary;
+      const best = run(Math.max(v.pctOwn, need), true);
       const [mine, theirs] = [list[0][2], list[0][3]];
-      const missed = (v.salary * Math.max(0, v.upTo - v.pctOwn) * v.match) / 10_000;
+      const missed = Math.max(0, best[0][3] - theirs);
       const limit = L.deferral + (v.age >= 60 && v.age <= 63 ? L.catchUp60 : v.age >= 50 ? L.catchUp50 : 0);
       return {
         headline: m('bal', `Balance at ${v.retire}`, last, 'money0'),
-        metrics: [m('mine', 'You put in this year', mine, 'money0', `Limit ${n(limit)}`), m('match', 'Employer adds this year', theirs, 'money0'), m('missed', 'Match you are missing a year', missed, 'money0', undefined, missed > 0 ? 'bad' : 'good'), m('cost', 'Cost of that by retirement', best - last, 'money0', 'If you contributed enough for the full match'), m('real', 'In today’s money at 2.5% inflation', last / 1.025 ** (v.retire - v.age), 'money0'), m('fees', 'Balance lost to fees', run(v.pctOwn, true, v.ret / 100).at(-1)![5] - last, 'money0'), m('inc', 'Yearly income at a 4% withdrawal', last * 0.04, 'money0')],
-        verdict: missed > 0 ? { tone: 'bad', title: 'You are turning down part of your pay', text: `Raising your contribution to ${n(v.upTo)}% earns an instant ${n(v.match)}% return on the extra money.` } : { tone: 'good', title: 'You get the full match', text: mine >= limit - 1 ? 'You are also at the IRS limit.' : `You could still add ${n(limit - mine, 0)} this year.` },
+        metrics: [m('mine', 'You put in this year', mine, 'money0', `Limit ${n(limit)}`), m('match', 'Employer adds this year', theirs, 'money0'), m('missed', 'Match you are missing a year', missed, 'money0', undefined, missed > 0 ? 'bad' : 'good'), m('cost', 'Cost of that by retirement', best.at(-1)![5] - last, 'money0', 'If you contributed enough for the full match'), m('real', 'In today’s money at 2.5% inflation', last / 1.025 ** (v.retire - v.age), 'money0'), m('fees', 'Balance lost to fees', run(v.pctOwn, true, v.ret / 100).at(-1)![5] - last, 'money0'), m('inc', 'Yearly income at a 4% withdrawal', last * 0.04, 'money0')],
+        verdict: missed > 0 ? { tone: 'bad', title: 'You are turning down part of your pay', text: `Raising your contribution to ${n(need, 2)}% earns an instant ${n(v.match)}% return on the extra money.` } : { tone: 'good', title: 'You get the full match', text: mine >= limit - 1 ? 'You are also at the IRS limit.' : `You could still add ${n(limit - mine, 0)} this year.` },
         charts: [{ type: 'bar', title: 'Where the balance comes from', x: { label: 'Age' }, y: { label: 'Balance', format: 'money0' }, categories: list.map((r) => String(r[0])), series: (() => { let [a, b] = [v.balance, 0]; const own: number[] = []; const emp: number[] = []; const grow: number[] = []; for (const r of list) { a += r[2]; b += r[3]; own.push(a); emp.push(b); grow.push(Math.max(0, r[5] - a - b)); } return [{ name: 'Your money', values: own }, { name: 'Employer match', values: emp }, { name: 'Growth', values: grow }]; })(), stacked: true }],
         tables: [{ title: 'Year by year', columns: [{ label: 'Age', format: 'int' }, { label: 'Salary', format: 'money0' }, { label: 'You', format: 'money0' }, { label: 'Employer', format: 'money0' }, { label: 'Growth', format: 'money0' }, { label: 'Balance', format: 'money0' }], rows: list }],
       };
     },
-    formulas: [{ name: 'Match', expr: 'rate × min(your %, cap %) × salary' }],
+    formulas: [{ name: 'Match', expr: 'rate × min(your contribution, cap % × min(salary, IRS pay limit))' }],
     insights: ['Contribute at least enough for the full match before paying extra on almost any debt.', 'High earners who hit the limit early in the year can lose match if the employer pays it per paycheck. Ask about a true-up.'],
-    assumptions: ['Contributions are spread through the year and earn half a year’s return. Limits grow at the rate you enter.', 'Vesting schedules are ignored. From 2026, catch-up money for higher earners must go in as Roth.'],
+    assumptions: ['Contributions are spread through the year and earn half a year’s return. Limits grow at the rate you enter.', `The match counts pay only up to the IRS compensation limit: $${n(US_TAX[2026].compensation)} for 2026 and $${n(US_TAX[2027].compensation)} for 2027.`, 'Vesting schedules are ignored. From 2026, catch-up money for higher earners must go in as Roth.'],
     sources: [{ label: 'IRS, 401(k) limit increases to $25,500 for 2027', url: 'https://content.govdelivery.com/accounts/USIRS/bulletins/4328e49' }],
   }),
 
   define({
     slug: 'roth-vs-traditional',
     about: 'Compares Roth and traditional retirement saving on equal terms, investing the traditional tax saving, and finds the future tax rate where they tie.',
-    inputs: { amount: money('Yearly contribution', 7_500, { min: 1 }), now: pct('Marginal tax rate now', 24), later: pct('Tax rate on withdrawals', 18, { help: 'Your average rate on the withdrawals, often below your top bracket.' }), t: int('Years until withdrawal', 30, { min: 1, max: 70 }, 'years'), ret: pct('Return', 6.5, { min: -10, max: 50, step: 0.25 }), side: choice('Traditional tax saving is', 'invested', { invested: 'Invested in a taxable account', spent: 'Spent' }), drag: pct('Yearly tax drag on the taxable account', 0.4, { max: 10, step: 0.1 }), cg: pct('Capital gains tax', 15) },
+    inputs: { amount: money('Yearly contribution', US_TAX[2027].ira, { min: 1 }), now: pct('Marginal tax rate now', 24), later: pct('Tax rate on withdrawals', 18, { help: 'Your average rate on the withdrawals, often below your top bracket.' }), t: int('Years until withdrawal', 30, { min: 1, max: 70 }, 'years'), ret: pct('Return', 6.5, { min: -10, max: 50, step: 0.25 }), side: choice('Traditional tax saving is', 'invested', { invested: 'Invested in a taxable account', spent: 'Spent' }), drag: pct('Yearly tax drag on the taxable account', 0.4, { max: 10, step: 0.1 }), cg: pct('Capital gains tax', 15) },
     presets: [{ name: 'Early career', values: { now: 12, later: 22, t: 40 } }, { name: 'Peak earnings', values: { now: 35, later: 20, t: 15 } }],
     compute: (v) => {
       const g = v.ret / 100;

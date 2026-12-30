@@ -163,6 +163,24 @@ test.describe('Running a simulation', () => {
     await expect(page.getByRole('region', { name: 'Data: Option value against spot' }).getByRole('columnheader', { name: 'Spot price' })).toBeVisible();
   });
 
+  test('the sample paths of an exotic option can be read and tabulated', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/simulations/exotic-options');
+    const chart = page.getByRole('img', { name: /^Sample paths/ });
+    await expect(async () => {
+      await chart.focus();
+      await page.keyboard.press('Home');
+      await expect(page.getByText(/^Years: 0\.00$/)).toBeVisible({ timeout: 500 });
+    }).toPass();
+    await chart.hover();
+    await expect(page.getByText(/^Years: 0\.[1-9]/)).toBeVisible();
+    await page.getByRole('button', { name: 'Show data table: Sample paths' }).click();
+    // The first row is today: time zero at the default spot price.
+    await expect(page.getByRole('region', { name: 'Data: Sample paths' }).locator('tbody tr').first()).toHaveText('0.00$100.00');
+    expect(errors).toEqual([]);
+  });
+
   test('currency changes the symbol; country tools keep their own', async ({ page }) => {
     await page.goto('/simulations/black-scholes');
     await page.getByRole('combobox', { name: 'Currency' }).selectOption('GBP');

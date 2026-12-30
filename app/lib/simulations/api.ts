@@ -15,8 +15,10 @@ export function listSimulations(query = '', category?: string) {
   return searchSimulations(query, pool).map((s) => ({ slug: s.slug, title: s.title, summary: s.summary, category: s.category, region: s.region, url: link(s) }));
 }
 
-// A request may not make the server do unbounded work, so simulated paths and
-// time steps are capped below what the page allows. The response says so.
+// A request may not make the server do unbounded work, so the inputs named
+// `paths` and `steps` are capped below what the page allows. The response says
+// so. Delta hedging's `rebalances` (at most 500) is deliberately not capped: a
+// full run stays far below the Worker's 5 s CPU limit.
 const SERVER_LIMITS: Record<string, number> = { paths: 1000, steps: 260 };
 
 function serverField(id: string, field: Field): Field {
