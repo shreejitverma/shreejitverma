@@ -45,6 +45,7 @@ export function formatValue(value: number | string | null | undefined, format: F
     case 'pct4': return `${formatter(locale, { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(settle(value * 100, 4))}%`;
     case 'num': return plain(4, 0);
     case 'num2': return plain(2);
+    case 'fx': return formatter(locale, { maximumSignificantDigits: 6 }).format(settle(value, 12));
     case 'int': return plain(0);
     case 'x': return `${plain(2)}x`;
     case 'bps': return `${plain(1)} bp`;

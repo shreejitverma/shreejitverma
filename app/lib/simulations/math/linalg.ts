@@ -79,7 +79,7 @@ export function ols(y: readonly number[], xs: readonly (readonly number[])[]): O
   const interceptVariance = mse * (1 / n + means.reduce((total, mi, i) => total + means.reduce((t, mj, j) => t + (mi * mj * inverse[i][j]) / (scales[i] * scales[j]), 0), 0));
   const standardErrors = [Math.sqrt(interceptVariance), ...beta.map((_, j) => Math.sqrt(mse * inverse[j][j]) / scales[j])];
   const coefficients = [intercept, ...beta];
-  const tStats = coefficients.map((c, i) => c / standardErrors[i]);
+  const tStats = coefficients.map((c, i) => (c === 0 ? 0 : c / standardErrors[i]));
   const fStat = ssr / k / mse;
   let successive = 0;
   for (let i = 1; i < n; i++) successive += (residuals[i] - residuals[i - 1]) ** 2;

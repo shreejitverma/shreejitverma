@@ -18,7 +18,7 @@ export function webMcpScript(pages: Pick<SitePage, 'path' | 'title' | 'summary'>
   const known = new Set(pages.map((p) => p.path));
   const pagePath = (path) => {
     const value = typeof path === 'string' ? (path.split('#')[0] || '/') : '';
-    if (!known.has(value) && !value.startsWith('/simulations/')) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
+    if (!known.has(value) && !/^\\/simulations\\/[a-z0-9-]+$/.test(value)) throw new Error('Unknown page "' + path + '". Known pages: ' + [...known].join(', '));
     return value;
   };
   const get = async (url, init) => {
@@ -103,7 +103,9 @@ export function webMcpScript(pages: Pick<SitePage, 'path' | 'title' | 'summary'>
       description: 'Navigate this browser tab to a page on the site, optionally at a section (for example "/#experience").',
       inputSchema: pathArg('Page path, optionally with a #section, e.g. "/resume" or "/#projects"'),
       execute: async ({ path }) => {
-        pagePath(path);
+        const page = pagePath(path);
+        // Simulations are not in the list above, so ask the server.
+        if (!known.has(page)) await get(page, { method: 'HEAD' });
         location.assign(path);
         return { opened: path };
       },

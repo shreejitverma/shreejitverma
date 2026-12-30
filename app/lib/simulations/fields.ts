@@ -91,21 +91,28 @@ const MAX_CSV_CHARS = 400_000;
 const isIsoDate = (text: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);
 
+// Drops commas that group digits, Western (1,234,567.8) or Indian
+// (12,34,567.8). Any other comma stays, so a decimal comma (7,5) is not a
+// number instead of being read as a different one.
+const GROUPED = /^[+-]?(?!0)(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})+,\d{3})(\.\d*)?$/;
+export const ungroup = (text: string) => (GROUPED.test(text) ? text.replaceAll(',', '') : text);
+
 // Accepts numbers, numeric strings with separators ("1,250.5"), nothing else.
 export function parseNumber(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   if (typeof raw !== 'string') return null;
-  const text = raw.replace(/[,\s_]/g, '');
+  const text = ungroup(raw.replace(/[\s_]/g, ''));
   if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)) return null;
   const value = Number(text);
   return Number.isFinite(value) ? value : null;
 }
 
+export const COMMA_HELP = 'use a point for decimals (7.5) and commas only between thousands (1,250).';
 const bound = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 6 });
 
 function checkNumber(raw: unknown, { min, max, integer, label }: { min: number; max: number; integer?: boolean; label: string }): { value?: number; error?: string } {
   const value = parseNumber(raw);
-  if (value === null) return { error: `${label}: enter a number.` };
+  if (value === null) return { error: typeof raw === 'string' && raw.includes(',') ? `${label}: ${COMMA_HELP}` : `${label}: enter a number.` };
   if (integer && !Number.isInteger(value)) return { error: `${label}: enter a whole number.` };
   if (value < min || value > max) {
     return { error: max >= LIMIT ? `${label}: must be ${bound(min)} or more.` : `${label}: must be between ${bound(min)} and ${bound(max)}.` };

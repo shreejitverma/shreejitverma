@@ -9,6 +9,10 @@ export const annuityPv = (r: number, n: number) => (r === 0 ? n : -Math.expm1(-n
 // Future value of an ordinary annuity of 1.
 export const annuityFv = (r: number, n: number) => (r === 0 ? n : Math.expm1(n * Math.log1p(r)) / r);
 
+// Whether a perpetuity growing at g has a value at discount rate k. Rates that
+// are equal up to rounding do not: 1 / (k - g) would be pure noise.
+export const converges = (k: number, g: number) => k - g > 1e-9;
+
 // flows[0] is at time zero.
 export const npv = (r: number, flows: readonly number[]) => flows.reduce((total, cf, t) => total + cf / (1 + r) ** t, 0);
 

@@ -63,6 +63,20 @@ test.describe('Running a simulation', () => {
     await expect(headline(page)).toHaveText('$3.37');
   });
 
+  test('a decimal comma is refused with advice, and the last result stays', async ({ page }) => {
+    await page.goto('/simulations/black-scholes');
+    const vol = page.getByRole('textbox', { name: 'Volatility' });
+    await vol.fill('40,5');
+    await expect(page.getByText('Volatility: use a point for decimals')).toBeVisible();
+    await expect(headline(page)).toHaveText('$3.37');
+    await vol.fill('40');
+    await expect(headline(page)).toHaveText('$6.32');
+    await page.getByRole('tab', { name: 'Goal seek' }).click();
+    await page.getByLabel('Target for call value').fill('7,5');
+    await expect(page.getByText('Target: use a point for decimals')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Solve' })).toBeDisabled();
+  });
+
   test('inputs that conflict get a plain message', async ({ page }) => {
     await page.goto('/simulations/gordon-growth-model');
     await page.getByRole('textbox', { name: 'Perpetual dividend growth' }).fill('12');

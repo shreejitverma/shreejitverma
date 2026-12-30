@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Crosshair, Play } from 'lucide-react';
 import { evaluate, goalSeek, numericMetrics, rankInputs, sweep, sweepable, type GoalResult } from '@/app/lib/simulations/analysis';
-import { parseNumber, type NumberField } from '@/app/lib/simulations/fields';
+import { COMMA_HELP, parseNumber, type NumberField } from '@/app/lib/simulations/fields';
 import { formatValue, type Currency } from '@/app/lib/simulations/format';
 import type { AnyDefinition, Chart, Format, Metric, Result, Values } from '@/app/lib/simulations/types';
 import { ChartCard } from './Charts';
@@ -125,7 +125,7 @@ function GoalSeek({ definition, values, metric, input, currency, onApply }: { de
         <button type='submit' disabled={target === null} className='inline-flex h-10 items-center gap-2 rounded bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50'><Crosshair className='h-4 w-4' aria-hidden='true' /> Solve</button>
       </div>
       <div aria-live='polite' className='mt-4 text-sm text-muted-foreground'>
-        {!answer ? <p>Finds the {inline(input.field.label)} that reaches your target, with every other input unchanged.</p>
+        {target === null ? <p className='text-bad'>{text.includes(',') ? `Target: ${COMMA_HELP}` : 'Target: enter a number.'}</p> : !answer ? <p>Finds the {inline(input.field.label)} that reaches your target, with every other input unchanged.</p>
           : answer.result.found ? (
             <p>
               Set <strong className='text-foreground'>{inline(input.field.label)}</strong> to <strong className='text-foreground tabular-nums'>{showInput(input.field, answer.result.value, currency)}</strong> to get {out(answer.result.reached)}.{' '}

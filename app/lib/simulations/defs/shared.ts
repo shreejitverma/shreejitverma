@@ -1,11 +1,14 @@
 // Building blocks shared by several definitions.
 
+import { MAX_SERIES } from '../data';
 import { choice, csv } from '../fields';
 import { linspace } from '../format';
 import type { LineChart, LineSeries } from '../types';
 
+export const csvInput = (maxSeries: number) => csv('Your data (optional)', { group: 'Data', help: `CSV with a header row, an optional date column, then one column per series (at most ${maxSeries}), oldest first. Parsed in your browser and never uploaded. Leave empty to use the synthetic sample.` });
+
 export const DATA_INPUTS = {
-  csv: csv('Your data (optional)', { group: 'Data', help: 'CSV with a header row, an optional date column, then one column per series, oldest first. Parsed in your browser and never uploaded. Leave empty to use the synthetic sample.' }),
+  csv: csvInput(MAX_SERIES),
   csvKind: choice('Data contains', 'prices', { prices: 'Prices', returns: 'Period returns' }, { group: 'Data', when: (v) => Boolean(v.csv) }),
 };
 

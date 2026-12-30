@@ -30,6 +30,8 @@ Rules for `compute`:
 
 - It is pure and deterministic. Random draws take a `seed` input.
 - It returns `null` for an undefined result, never `NaN`. It throws `InputError` for inputs that make no sense together.
+- Test a perpetuity with `converges(k, g)`, never `k > g`: rates that are equal up to rounding would give a huge meaningless value.
+- Call `requireVariation` on a pasted series before dividing by its variance.
 - Set `heavy: true` for Monte Carlo models, so the analysis panel waits for a click.
 
 ## Data and privacy
@@ -37,6 +39,10 @@ Rules for `compute`:
 No market data is fetched or redistributed.
 Models that need return series use a synthetic sample with a fixed seed, labeled as synthetic on the page, or a CSV the visitor pastes.
 Pasted data is parsed in the browser. It is never uploaded and never put in a share link.
+It may hold at most 8 series, or 6 for the efficient frontier; more is an error, not a silent cut.
+
+Numbers are written with a point for decimals.
+Commas are accepted only between thousands, Western (1,250,000) or Indian (12,50,000), in the form, share links, the API, and pasted data.
 
 ## Dated rules to review
 

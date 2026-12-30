@@ -9,6 +9,7 @@ import { parseSeries } from '@/app/lib/simulations/data';
 import { defaultsOf, resolveValues } from '@/app/lib/simulations/fields';
 import * as stats from '@/app/lib/simulations/math/stats';
 import { addMonths, amortize, irr, irrAll, payment } from '@/app/lib/simulations/math/finance';
+import { formatValue } from '@/app/lib/simulations/format';
 import { bsm, greeks, impliedVol } from '@/app/lib/simulations/math/options';
 import { ols } from '@/app/lib/simulations/math/linalg';
 import { ordinaryTax } from '@/app/lib/simulations/us-tax';
@@ -211,6 +212,15 @@ describe('rates and credit', () => {
     near(f, (1.085 * 1.043) / 1.024, 1e-12);
     expect(run('interest-rate-parity', { market: f }).get('profit')).toBeLessThan(1e-3);
   });
+  it('currency futures show the gap that the verdict is about', () => {
+    const euro = run('forward-futures-pricing', definitions.get('forward-futures-pricing')!.presets!.find((x) => x.name === 'Euro FX')!.values);
+    // 1.085 e^((4.2% - 2.4%) / 2) = 1.0948091, against a quote of 1.0951.
+    expect(formatValue(euro.headline.value, euro.headline.format)).toBe('1.09481');
+    const gap = euro.metrics.find((x) => x.id === 'gap')!;
+    expect(formatValue(gap.value, gap.format)).toMatch(/^0\.00029/);
+    expect(euro.metrics.find((x) => x.id === 'arb')!.format).toBe('money');
+    expect(run('forward-futures-pricing').headline.format).toBe('money');
+  });
   it('T-bill quote of 95.80 for 91 days', () => {
     const q = run('quoted-price-yields', { quote: 95.8, days: 91, face: 100 });
     near(q.get('price'), 98.93833333333333, 1e-12); near(q.get('bdy'), 0.042, 1e-12); near(q.get('mmy'), 0.042 / 0.9893833333333333, 1e-12);
@@ -348,6 +358,17 @@ describe('banking and corporate finance', () => {
   });
   it('WACC with no debt is the unlevered cost of equity', () => { const w = run('wacc', { leverage: 0 }); near(w.get('wacc'), w.get('ke'), 1e-12); near(w.get('beta'), w.get('asset'), 1e-12); });
   it('Gordon: 2.00 growing at 4%, required 9%, is 41.60; implied growth inverts it', () => { near(run('gordon-growth-model').get('value'), 41.6, 1e-12); near(run('gordon-growth-model', { price: 41.6 }).get('ig'), 0.04, 1e-12); });
+  it('growth that reaches the required return has no value, never a huge or negative one', () => {
+    const sens = (g: number) => run('gordon-growth-model', { d0: 2, ke: 9, g }).metrics.find((x) => x.id === 'sens')!.value;
+    for (const g of [8.75, 8.8, 8.95]) expect(sens(g)).toBeNull();
+    near(sens(8.5) as number, (2 * 1.0875 / 0.0025) / (2 * 1.085 / 0.005) - 1, 1e-9);
+    // The grid steps both rates by half a point, so some cells land on k = g.
+    const cell = (slug: string, input: object, row: number, column: number) => run(slug, { ...input }).tables![0].rows[row][column];
+    expect(cell('dividend-discount-model', { ke: 2.5, terminal: 1.5 }, 1, 4)).toBeNull(); // 2% and 2%
+    expect(cell('dcf-valuation', { wacc: 5, g: 4.5 }, 2, 4)).toBeNull(); // 5% and 5%
+    // 45% retained at 15% is exactly the 6.75% cost of equity.
+    expect(run('pvgo', { ke: 6.75, roe: 15, payout: 55 }).metrics.find((x) => x.id === 'model')!.value).toBeNull();
+  });
   it('MM with taxes: value rises by T × D', () => { const x = run('modigliani-miller', { theory: 'tax', tax: 21, debt: 300 }); near(x.get('vl') - x.get('vu'), 63, 1e-9); });
   it('EVA discounted equals DCF value over capital', () => near(run('economic-value-added', { years: 1 }).get('mva'), run('economic-value-added').get('eva') / 1.09, 1e-12));
   it('EPS: the split leaves income alone and doubles shares', () => {
@@ -438,6 +459,13 @@ describe('US and Indian rules', () => {
 });
 
 describe('statistics', () => {
+  it('two proportions warn when a group expects fewer than 10 events', () => {
+    const warned = (p1: number, p2: number, size: number) => (run('z-test', { mode: 'prop2', p1, n1: size, p2, n2: size }).warnings ?? []).length > 0;
+    expect(warned(2, 10, 50)).toBe(true); // 6% pooled of 50 is 3
+    expect(warned(98, 90, 50)).toBe(true); // 3 expected failures
+    expect(warned(8, 12, 100)).toBe(false); // 10% pooled of 100 is exactly 10
+    expect(warned(11.8, 10.9, 12_000)).toBe(false);
+  });
   it('Welch and Student agree when groups match', () => { const base = { x1: 5, s1: 2, n1: 20, x2: 4, s2: 2, n2: 20 }; near(run('t-test', { mode: 'welch', ...base }).get('t'), run('t-test', { mode: 'pooled', ...base }).get('t'), 1e-12); near(run('t-test', { mode: 'welch', ...base }).get('df'), 38, 1e-12); });
   it('squared t equals the two-group ANOVA F', () => { const t = run('t-test', { mode: 'pooled', x1: 5, s1: 2, n1: 20, x2: 4, s2: 3, n2: 25 }).get('t'); near(run('f-test', { mode: 'anova', groups: [{ label: 'a', mean: 5, sd: 2, size: 20 }, { label: 'b', mean: 4, sd: 3, size: 25 }] }).get('f'), t * t, 1e-10); });
   it('squared two-proportion z equals the 2×2 chi-square', () => { const z = run('z-test', { mode: 'prop2', p1: 30, n1: 200, p2: 20, n2: 200 }).get('z'); near(run('chi-square-test', { mode: 'independence', counts: [{ label: 'y', a: 60, b: 40 }, { label: 'n', a: 140, b: 160 }] }).get('chi2'), z * z, 1e-10); });
@@ -452,6 +480,14 @@ describe('pasted data', () => {
     expect(dated.names).toEqual(['A', 'B']);
     expect(dated.prices.map((p) => p.slice(0, 2))).toEqual([[4742.83, 4743.83], [100_100, 100_101]]);
     expect(parseSeries(['A,B', ...quoted].join('\n'), 'prices', 2).prices).toEqual(dated.prices);
+  });
+  it('refuses more series than a model takes, and says how many that is', () => {
+    const table = (count: number) => [Array.from({ length: count }, (_, k) => `S${k + 1}`), ...Array.from({ length: 40 }, (_, i) => Array.from({ length: count }, (_, k) => 100 + ((i * (k + 3)) % 17)))].map((row) => row.join(',')).join('\n');
+    expect(parseSeries(table(8), 'prices', 2).names).toHaveLength(8);
+    expect(() => parseSeries(table(9), 'prices', 2)).toThrow(/at most 8 series; found 9/);
+    expect(run('efficient-frontier', { source: 'data', csv: table(6) }).tables![0].rows).toHaveLength(6);
+    expect(() => run('efficient-frontier', { source: 'data', csv: table(7) })).toThrow(/at most 6 series; found 7/);
+    expect(run('risk-adjusted-returns', { csv: table(7) }).warnings!.join(' ')).toContain('5 weights for 7 series');
   });
   it('keeps an empty corner cell in tab-separated data', () => {
     const d = parseSeries(['\tA\tB', ...Array.from({ length: 12 }, (_, i) => `d${i}\t${100 + i}\t${50 + i}`)].join('\n'), 'prices', 2);

@@ -1,5 +1,5 @@
 import { DATA_INPUTS, TAILS, curve, histogram, rejectionChart } from './shared';
-import { SAMPLE_NOTE, loadData } from '../data';
+import { SAMPLE_NOTE, loadData, requireVariation } from '../data';
 import { choice, int, num, pct, rows } from '../fields';
 import { metric as m, n, p, range } from '../format';
 import { ols } from '../math/linalg';
@@ -59,13 +59,11 @@ export const statistics = [
     compute: (v) => {
       const alpha = v.alpha / 100;
       let estimate: number, se: number, h0: number, seInterval: number;
+      const nullRate = v.mode === 'prop1' ? v.p0 / 100 : (v.p1 * v.n1 + v.p2 * v.n2) / (100 * (v.n1 + v.n2));
       if (v.mode === 'mean1') [estimate, se, h0] = [v.x1, v.s1 / Math.sqrt(v.n1), v.h0];
       else if (v.mode === 'mean2') [estimate, se, h0] = [v.x1 - v.x2, Math.sqrt(v.s1 ** 2 / v.n1 + v.s2 ** 2 / v.n2), v.h0];
-      else if (v.mode === 'prop1') [estimate, se, h0] = [v.p1 / 100, Math.sqrt((v.p0 / 100) * (1 - v.p0 / 100) / v.n1), v.p0 / 100];
-      else {
-        const pooled = (v.p1 * v.n1 + v.p2 * v.n2) / (100 * (v.n1 + v.n2));
-        [estimate, se, h0] = [(v.p1 - v.p2) / 100, Math.sqrt(pooled * (1 - pooled) * (1 / v.n1 + 1 / v.n2)), 0];
-      }
+      else if (v.mode === 'prop1') [estimate, se, h0] = [v.p1 / 100, Math.sqrt((nullRate * (1 - nullRate)) / v.n1), nullRate];
+      else [estimate, se, h0] = [(v.p1 - v.p2) / 100, Math.sqrt(nullRate * (1 - nullRate) * (1 / v.n1 + 1 / v.n2)), 0];
       if (!(se > 0)) throw new InputError('The standard error is zero, so the test is undefined. Use proportions strictly between 0% and 100%.');
       const proportion = v.mode.startsWith('prop');
       // Intervals use the sample's own variance, not the null's.
@@ -76,7 +74,7 @@ export const statistics = [
       const test = symmetric(z, v.tail, alpha, normCdf, normInv);
       const half = normInv(1 - alpha / 2) * seInterval;
       const format = proportion ? 'pct' : 'num';
-      const small = v.mode === 'prop1' && v.n1 * Math.min(v.p0, 100 - v.p0) < 1000;
+      const small = proportion && (v.mode === 'prop1' ? v.n1 : Math.min(v.n1, v.n2)) * Math.min(nullRate, 1 - nullRate) < 10 - 1e-9;
       return {
         headline: m('z', 'Z statistic', z, 'num'),
         metrics: [
@@ -93,7 +91,7 @@ export const statistics = [
           { label: 'Standard error', formula: v.mode === 'mean1' ? 'sigma / sqrt(n)' : v.mode === 'mean2' ? 'sqrt(s1^2/n1 + s2^2/n2)' : v.mode === 'prop1' ? 'sqrt(p0(1 - p0)/n)' : 'sqrt(p(1 - p)(1/n1 + 1/n2)), pooled p', calc: n(se, 6) },
           { label: 'Statistic', formula: 'z = (estimate - null) / SE', calc: `(${n(estimate)} - ${n(h0)}) / ${n(se, 6)} = ${n(z)}` },
         ],
-        warnings: small ? ['Fewer than 10 expected successes or failures: the normal approximation is unreliable. Use an exact binomial test.'] : [],
+        warnings: small ? [`Fewer than 10 expected successes or failures${v.mode === 'prop2' ? ' in a group' : ''}: the normal approximation is unreliable. Use ${v.mode === 'prop2' ? 'Fisher’s exact test' : 'an exact binomial test'}.`] : [],
       };
     },
     formulas: [
@@ -396,8 +394,10 @@ export const statistics = [
       const source = (v.transform === 'levels' ? data.prices : data.returns).map((s) => s.slice(-v.observations));
       const target = v.y - 1;
       const names = data.names.filter((_, i) => i !== target);
+      source.forEach((s, i) => requireVariation(s, data.names[i]));
       const fit = ols(source[target], source.filter((_, i) => i !== target));
-      if (!fit) throw new InputError('The regression cannot be solved: a predictor is constant or an exact combination of the others, or there are too few rows.');
+      if (!fit) throw new InputError('The regression cannot be solved: a predictor is an exact combination of the others, or there are too few rows.');
+      if (fit.sse <= 1e-20 * fit.sst) throw new InputError(`${data.names[target]} is an exact combination of the other columns, so there is no error to measure. Remove the duplicate column.`, 'csv');
       const alpha = v.alpha / 100;
       const labels = ['Intercept', ...names];
       const residuals = histogram(fit.residuals, 24);

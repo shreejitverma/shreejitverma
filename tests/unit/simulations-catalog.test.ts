@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CATEGORIES, SIMULATIONS, TRACKS, findSimulation, relatedSimulations, searchSimulations } from '@/app/lib/simulations/catalog';
 import { MODULES } from '@/app/lib/simulations/registry';
-import { defaultsOf, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
+import { defaultsOf, parseNumber, resolveValues, toParams, type Field } from '@/app/lib/simulations/fields';
 import { InputError, type AnyDefinition, type Result, type Values } from '@/app/lib/simulations/types';
 import { mulberry32 } from '@/app/lib/simulations/math/random';
 import { chartData } from '@/app/simulations/components/Charts';
+import { show } from '@/app/simulations/components/Inputs';
 
 const definitions = new Map<string, AnyDefinition>();
 beforeAll(async () => {
@@ -135,6 +136,31 @@ describe('every simulation', () => {
     expect(computed, 'at least a fifth of random inputs should compute').toBeGreaterThan(runs / 5);
   });
 
+  it.each(['beta-capm', 'risk-adjusted-returns', 'efficient-frontier', 'multiple-regression', 'var-expected-shortfall', 'garch-volatility', 'pairs-trading'])('%s: flat and identical pasted series give a clean result or a clear message', (slug) => {
+    const d = definitions.get(slug)!;
+    const random = mulberry32(5);
+    const walk = () => { let x = 100; return Array.from({ length: 140 }, () => (x *= 1 + 0.02 * (random() - 0.5))); };
+    const [a, b, flat] = [walk(), walk(), Array<number>(140).fill(100)];
+    const steady = flat.map((x, i) => x * 1.01 ** i);
+    const halted = a.map((x, i) => (i < 70 ? x : a[70]));
+    const swing = flat.map((x, i) => x + (i % 2));
+    const outcome = (...columns: number[][]) => {
+      const csv = [columns.map((_, i) => `S${i + 1}`).join(','), ...columns[0].map((_, row) => columns.map((c) => c[row]).join(','))].join('\n');
+      const { values, errors } = resolveValues(d.inputs, { ...(d.inputs.source ? { source: Object.keys((d.inputs.source as { options: object }).options).at(-1) } : {}), csv });
+      expect(errors).toEqual({});
+      try {
+        expect(problems(d.compute(values))).toEqual([]);
+        return 'clean';
+      } catch (error) {
+        if (!(error instanceof InputError)) throw error;
+        return error.message;
+      }
+    };
+    expect(outcome(a, b)).toBe('clean');
+    for (const still of [flat, steady]) expect(outcome(still, still)).toMatch(/does not vary/);
+    for (const pair of [[a, a], [a, flat], [flat, a], [a, steady], [steady, a], [a, halted], [halted, a], [a, swing], [swing, swing]]) expect(outcome(...pair).length).toBeGreaterThan(4);
+  });
+
   it.each(SIMULATIONS.map((s) => s.slug))('%s: share links round-trip', (slug) => {
     const d = definitions.get(slug)!;
     expect(toParams(d.inputs, defaultsOf(d.inputs)).size).toBe(0);
@@ -153,6 +179,22 @@ describe('input parsing', () => {
     for (const s of ['abc', '', '1e999', 'NaN', '0x10', null, {}, []]) expect(resolveValues(d.inputs, { s }).errors.s, String(s)).toMatch(/Spot price/);
     expect(resolveValues(d.inputs, { s: '1,250.50' }).values.s).toBe(1250.5);
     expect(resolveValues(d.inputs, { s: -5 }).errors.s).toMatch(/must be/);
+  });
+  it('takes commas only between thousands, Western or Indian', () => {
+    const accepted: [string, number][] = [['450,000', 450_000], ['1,234,567.89', 1_234_567.89], ['-1,250.5', -1250.5], ['4,50,000', 450_000], ['1,00,00,000', 10_000_000], ['1,250.', 1250], ['7.5', 7.5], ['1e-5', 1e-5]];
+    for (const [text, value] of accepted) expect(parseNumber(text), text).toBe(value);
+    for (const text of ['7,5', '450,00', '0,125', '1,23', '12,34,56', '1,2345', ',500', '4.742,83', '1,000,00', '1,250e3']) expect(parseNumber(text), text).toBeNull();
+    const { errors } = resolveValues(definitions.get('loan-payment')!.inputs, { rate: '7,5' });
+    expect(errors.rate).toMatch(/use a point for decimals/);
+  });
+  it('reads back every number the page writes into its own boxes', () => {
+    const random = mulberry32(11);
+    for (let i = 0; i < 2000; i++) {
+      const x = Number(((random() - 0.3) * 10 ** Math.floor(random() * 18 - 4)).toPrecision(12));
+      const back = parseNumber(show(x));
+      expect(back, show(x)).not.toBeNull();
+      expect(Math.abs(back! - x), show(x)).toBeLessThanOrEqual(1e-10);
+    }
   });
   it('ignores unknown and inherited keys', () => {
     const d = definitions.get('cagr')!;

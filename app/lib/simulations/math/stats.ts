@@ -143,6 +143,7 @@ export const tPdf = (x: number, df: number) =>
   Math.exp(logGamma((df + 1) / 2) - logGamma(df / 2) - ((df + 1) / 2) * Math.log1p((x * x) / df)) / Math.sqrt(df * Math.PI);
 
 export function tCdf(x: number, df: number): number {
+  if (Math.abs(x) === Infinity) return x > 0 ? 1 : 0;
   const denominator = df + x * x;
   const tail = 0.5 * betaI(df / denominator, df / 2, 0.5, (x * x) / denominator);
   return x > 0 ? 1 - tail : tail;
@@ -178,7 +179,7 @@ export function fPdf(x: number, d1: number, d2: number): number {
   return Math.exp((d1 / 2) * Math.log(d1 / d2) + (d1 / 2 - 1) * Math.log(x) - ((d1 + d2) / 2) * Math.log1p((d1 * x) / d2) - logBeta);
 }
 export const fCdf = (x: number, d1: number, d2: number) => (x <= 0 ? 0 : betaI((d1 * x) / (d1 * x + d2), d1 / 2, d2 / 2, d2 / (d1 * x + d2)));
-export const fSf = (x: number, d1: number, d2: number) => (x <= 0 ? 1 : betaI(d2 / (d1 * x + d2), d2 / 2, d1 / 2, (d1 * x) / (d1 * x + d2)));
+export const fSf = (x: number, d1: number, d2: number) => (x <= 0 ? 1 : x === Infinity ? 0 : betaI(d2 / (d1 * x + d2), d2 / 2, d1 / 2, (d1 * x) / (d1 * x + d2)));
 export function fInv(p: number, d1: number, d2: number): number {
   const cdf = (x: number) => fCdf(x, d1, d2);
   return invertIncreasing(cdf, p, 0, upperBracket(cdf, p));

@@ -1,6 +1,6 @@
 import { choice, int, money, num, pct, rows, shares } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
-import { irrAll, npv } from '../math/finance';
+import { converges, irrAll, npv } from '../math/finance';
 import { InputError, define, type Metric, type Tone } from '../types';
 
 const YEARS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -54,7 +54,7 @@ export const corporate = [
         metrics: [m('spent', 'Capital used', spent, 'money0'), m('left', 'Capital left over', v.budget - spent, 'money0'), m('count', 'Projects funded', best.length, 'int')],
         verdict: best.length ? { tone: 'good', title: `Fund ${best.map((i) => analyzed[i].label).join(', ')}`, text: byIrr && byIrr.label !== byNpv.label ? `${byIrr.label} has the highest IRR, but ${byNpv.label} adds the most value. When they disagree, follow NPV.` : 'This combination has the highest total adjusted NPV within the budget.' } : { tone: 'bad', title: 'Fund nothing', text: 'No affordable project has a positive adjusted NPV.' },
         charts: [
-          { type: 'line', title: 'NPV against the discount rate', x: { label: 'Discount rate', format: 'pct' }, y: { label: 'NPV', format: 'money0' }, series: analyzed.slice(0, 6).map((a) => ({ name: a.label, points: linspace(0, 0.4, 41).map((r): [number, number] => [r, npv(r, a.used)]) })), refs: [{ axis: 'y', value: 0, label: 'Zero' }], note: 'Each curve crosses zero at that project’s IRR. Where two curves cross, the ranking flips.' },
+          { type: 'line', title: 'NPV against the discount rate', x: { label: 'Discount rate', format: 'pct' }, y: { label: 'NPV', format: 'money0' }, series: analyzed.slice(0, 6).map((a) => ({ name: a.label, points: linspace(0, 0.4, 41).map((r): [number, number] => [r, npv(r, a.used)]) })), refs: [{ axis: 'y', value: 0, label: 'Zero' }], note: `Each curve crosses zero at that project’s IRR. Where two curves cross, the ranking flips.${analyzed.length > 6 ? ' Only the first 6 projects are drawn; the table has all of them.' : ''}` },
         ],
         tables: [{ title: 'Project comparison', columns: [{ label: 'Project' }, { label: 'Cost', format: 'money0' }, { label: 'NPV', format: 'money0' }, { label: 'Adjusted NPV', format: 'money0' }, { label: 'IRR', format: 'pct' }, { label: 'MIRR', format: 'pct' }, { label: 'Payback', format: 'years' }, { label: 'Profitability index', format: 'num2' }, { label: 'Decision' }], rows: analyzed.map((a, i) => [a.label, a.cost, a.npv, a.adjusted, a.irr, a.mirr, a.payback, a.pi, best.includes(i) ? 'Fund' : a.adjusted <= 0 ? 'Reject' : 'Over budget or outranked']), highlight: best }],
         warnings: analyzed.filter((a) => a.several).map((a) => `${a.label}: the cash flows change sign more than once, so there are several IRRs. Use NPV or MIRR.`),
@@ -307,7 +307,7 @@ export const corporate = [
         headline: m('value', 'Intrinsic value per share', base.total, 'money'),
         metrics: [m('upside', 'Against market price', upside, 'pct', undefined, upside === null ? undefined : upside > 0 ? 'good' : 'bad'), m('pvd', 'Value of staged dividends', base.pv, 'money'), m('pvt', 'Value of the terminal stage', base.pvTv, 'money'), m('share', 'Terminal share of value', base.total ? base.pvTv / base.total : null, 'pct', undefined, base.pvTv / base.total > 0.75 ? 'warn' : undefined), m('yield', 'Forward dividend yield at this value', base.total ? (base.list[0][2] as number) / base.total : null, 'pct')],
         charts: [{ type: 'bar', title: 'Dividends and their present value', x: { label: 'Year' }, y: { label: 'Per share', format: 'money' }, categories: base.list.map((r) => String(r[0])), series: [{ name: 'Dividend', values: base.list.map((r) => r[2]) }, { name: 'Present value', values: base.list.map((r) => r[3]) }] }],
-        tables: [{ title: 'Value by cost of equity and perpetual growth', columns: [{ label: 'Cost of equity', format: 'pct' }, ...gs.map((g) => ({ label: p(g), format: 'money' as const }))], rows: kes.map((k) => [k, ...gs.map((g) => (k > g ? value(k, g).total : null))]), highlight: [2], heat: true }, { title: 'Dividend schedule', columns: [{ label: 'Year', format: 'int' }, { label: 'Growth', format: 'pct' }, { label: 'Dividend', format: 'money' }, { label: 'Present value', format: 'money' }], rows: base.list }],
+        tables: [{ title: 'Value by cost of equity and perpetual growth', columns: [{ label: 'Cost of equity', format: 'pct' }, ...gs.map((g) => ({ label: p(g), format: 'money' as const }))], rows: kes.map((k) => [k, ...gs.map((g) => (converges(k, g) ? value(k, g).total : null))]), highlight: [2], heat: true }, { title: 'Dividend schedule', columns: [{ label: 'Year', format: 'int' }, { label: 'Growth', format: 'pct' }, { label: 'Dividend', format: 'money' }, { label: 'Present value', format: 'money' }], rows: base.list }],
       };
     },
     formulas: [{ name: 'Value', expr: 'V = Σ Dₜ/(1 + kₑ)ᵗ + [D_N(1 + g)/(kₑ - g)]/(1 + kₑ)ᴺ' }],
@@ -325,10 +325,11 @@ export const corporate = [
       if (g >= ke) throw new InputError('Growth must be below the required return, or the value is infinite.', 'g');
       const value = (v.d0 * (1 + g)) / (ke - g);
       const implied = (v.price * ke - v.d0) / (v.price + v.d0);
+      const steeper = converges(ke, g + 0.0025);
       const grid = linspace(-0.01, ke - 0.004, 80);
       return {
         headline: m('value', 'Intrinsic value', value, 'money'),
-        metrics: [m('up', 'Against market price', value / v.price - 1, 'pct', undefined, value >= v.price ? 'good' : 'bad'), m('ig', 'Growth the market price implies', implied, 'pct'), m('ir', 'Return the market price implies', (v.d0 * (1 + g)) / v.price + g, 'pct', 'Forward yield plus growth'), m('d1', 'Next year’s dividend', v.d0 * (1 + g), 'money'), m('sens', 'Value change per 0.25% more growth', (v.d0 * (1 + g + 0.0025)) / (ke - g - 0.0025) / value - 1, 'pct')],
+        metrics: [m('up', 'Against market price', value / v.price - 1, 'pct', undefined, value >= v.price ? 'good' : 'bad'), m('ig', 'Growth the market price implies', implied, 'pct'), m('ir', 'Return the market price implies', (v.d0 * (1 + g)) / v.price + g, 'pct', 'Forward yield plus growth'), m('d1', 'Next year’s dividend', v.d0 * (1 + g), 'money'), m('sens', 'Value change per 0.25% more growth', steeper ? (v.d0 * (1 + g + 0.0025)) / (ke - g - 0.0025) / value - 1 : null, 'pct', steeper ? undefined : 'Undefined: growth would reach the required return')],
         charts: [{ type: 'line', title: 'Value against growth', x: { label: 'Perpetual growth', format: 'pct' }, y: { label: 'Value per share', format: 'money0', max: value * 4 }, series: [{ name: 'Value', points: grid.map((x) => { const y = (v.d0 * (1 + x)) / (ke - x); return [x, y <= value * 4 ? y : null]; }) }], refs: [{ axis: 'x', value: g, label: 'Your growth' }, { axis: 'y', value: v.price, label: 'Market price' }] }],
         steps: [{ label: 'Value', formula: 'D₀(1 + g) / (kₑ - g)', calc: `${n(v.d0 * (1 + g))} / ${p(ke - g)} = ${n(value, 2)}` }],
       };
@@ -347,7 +348,7 @@ export const corporate = [
       const base = v.eps / (v.ke / 100);
       const growth = v.price - base;
       const g = (1 - v.payout / 100) * (v.roe / 100);
-      const model = g < v.ke / 100 ? (v.eps * v.payout) / 100 / (v.ke / 100 - g) : null;
+      const model = converges(v.ke / 100, g) ? (v.eps * v.payout) / 100 / (v.ke / 100 - g) : null;
       return {
         headline: m('pvgo', 'Value of growth opportunities', growth, 'money'),
         metrics: [m('share', 'Growth share of the price', growth / v.price, 'pct'), m('base', 'No-growth value', base, 'money'), m('pe', 'Forward P/E', v.price / v.eps, 'x'), m('pe0', 'No-growth P/E', 1 / (v.ke / 100), 'x'), m('g', 'Sustainable growth', g, 'pct', 'Retention × return on new investment'), m('model', 'Gordon value at that growth', model, 'money', model === null ? 'Undefined: growth is at or above the cost of equity' : undefined)],

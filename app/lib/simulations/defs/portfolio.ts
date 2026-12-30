@@ -1,5 +1,5 @@
-import { DATA_INPUTS, histogram } from './shared';
-import { SAMPLE_NOTE, TRADING_DAYS, loadData } from '../data';
+import { DATA_INPUTS, csvInput, histogram } from './shared';
+import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
 import { linspace, metric as m, n, p, range } from '../format';
 import { dot, invert, matVec, ols } from '../math/linalg';
@@ -7,6 +7,8 @@ import { normalSampler } from '../math/random';
 import { covariance, mean, normCdf, normInv, normPdf, quantileSorted, stdev, tInv } from '../math/stats';
 import { InputError, define } from '../types';
 
+// The efficient frontier checks every subset of assets, so it takes only a few.
+const MAX_ASSETS = 6;
 const PERIODS = choice('Data frequency', '252', { 252: 'Daily', 52: 'Weekly', 12: 'Monthly' }, { group: 'Data' });
 
 export const portfolio = [
@@ -22,13 +24,14 @@ export const portfolio = [
       const daily = v.rf / 100 / per;
       const x = data.returns[v.market - 1].map((r) => r - daily);
       const y = data.returns[v.asset - 1].map((r) => r - daily);
-      const fit = ols(y, [x]);
-      if (!fit) throw new InputError('The market series does not vary, so beta is undefined.', 'csv');
+      requireVariation(x, data.names[v.market - 1]);
+      requireVariation(y, data.names[v.asset - 1]);
+      const fit = ols(y, [x])!;
       const [alpha, beta] = fit.coefficients;
       const t = tInv(0.5 + v.conf / 200, fit.dfResidual);
       const adjusted = 0.67 * beta + 0.33;
       const window = Math.min(126, Math.floor(y.length / 3));
-      const rolling = window >= 10 ? range(window, y.length).map((i): [number, number] => { const [a, b] = [y.slice(i - window, i), x.slice(i - window, i)]; return [i, covariance(a, b) / covariance(b, b)]; }) : [];
+      const rolling = window >= 10 ? range(window, y.length).map((i): [number, number | null] => { const [a, b] = [y.slice(i - window, i), x.slice(i - window, i)]; const spread = covariance(b, b); return [i, spread > 1e-24 ? covariance(a, b) / spread : null]; }) : [];
       const [lo, hi] = [Math.min(...x), Math.max(...x)];
       const required = (v.rf + beta * v.erp) / 100;
       return {
@@ -60,6 +63,8 @@ export const portfolio = [
       const w = raw.map((x) => x / total);
       const mix = data.returns[0].map((_, i) => w.reduce((t, x, j) => t + x * data.returns[j][i], 0));
       const bench = data.returns[v.bench - 1];
+      data.returns.forEach((r, i) => requireVariation(r, data.names[i]));
+      requireVariation(mix, 'The weighted portfolio');
       const rf = v.rf / 100;
       const bExcess = mean(bench) * per - rf;
       const bVol = stdev(bench) * Math.sqrt(per);
@@ -85,7 +90,7 @@ export const portfolio = [
         verdict: { tone: q.m2 > mean(bench) * per ? 'good' : 'warn', title: q.m2 > mean(bench) * per ? 'Beat the benchmark after adjusting for risk' : 'Did not beat the benchmark after adjusting for risk', text: `At the benchmark’s volatility the portfolio would have returned ${p(q.m2)} against ${p(mean(bench) * per)}.` },
         charts: [{ type: 'line', title: 'Growth of 100', x: { label: 'Observation', format: 'int' }, y: { label: 'Value', format: 'num2' }, series: [{ name: 'Portfolio', points: curveOf(mix) }, { name: `${data.names[v.bench - 1]} (benchmark)`, points: curveOf(bench) }] }, { type: 'scatter', title: 'Return against risk', x: { label: 'Volatility', format: 'pct' }, y: { label: 'Return', format: 'pct' }, groups: [{ name: 'Assets', points: all.slice(1).map((a) => [a.vol, a.ann]), labels: all.slice(1).map((a) => a.name) }, { name: 'Portfolio', points: [[q.vol, q.ann]], labels: ['Portfolio'], emphasis: true }] }],
         tables: [{ title: 'Scorecard', columns: [{ label: 'Series' }, { label: 'Return', format: 'pct' }, { label: 'Volatility', format: 'pct' }, { label: 'Sharpe', format: 'num2' }, { label: 'Sortino', format: 'num2' }, { label: 'Beta', format: 'num2' }, { label: 'Alpha', format: 'pct' }, { label: 'M²', format: 'pct' }, { label: 'Information ratio', format: 'num2' }, { label: 'Max drawdown', format: 'pct' }], rows: all.map((a) => [a.name, a.ann, a.vol, a.sharpe, a.sortino, a.beta, a.alpha, a.m2, a.ir, a.dd]), highlight: [0] }],
-        warnings: data.synthetic ? [SAMPLE_NOTE] : [],
+        warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(v.weights.length !== count ? [`There are ${v.weights.length} weights for ${count} series. Missing weights count as zero, and extra ones are ignored.`] : [])],
       };
     },
     formulas: [{ name: 'Sharpe', expr: '(R - r_f) / σ' }, { name: 'Treynor', expr: '(R - r_f) / β' }, { name: 'Jensen’s alpha', expr: 'R - [r_f + β(R_m - r_f)]' }, { name: 'M²', expr: 'r_f + Sharpe × σ_m' }, { name: 'Information ratio', expr: '(R - R_b) / tracking error' }],
@@ -97,8 +102,8 @@ export const portfolio = [
     slug: 'efficient-frontier',
     about: 'Traces the efficient frontier from your own return, risk, and correlation views, finds the minimum-variance and maximum-Sharpe portfolios, and shows how fragile the answer is.',
     inputs: {
-      source: choice('Inputs from', 'views', { views: 'My assumptions', data: 'Historical data' }), ...DATA_INPUTS, periods: PERIODS,
-      assets: rows('Assets', { name: { label: 'Asset', type: 'text' }, mu: { label: 'Expected return %', type: 'number', min: -100, max: 500 }, vol: { label: 'Volatility %', type: 'number', min: 0.01, max: 500 } }, [{ name: 'US stocks', mu: 7.5, vol: 16 }, { name: 'International stocks', mu: 7.8, vol: 18 }, { name: 'US bonds', mu: 4.4, vol: 5.5 }, { name: 'Gold', mu: 4.5, vol: 15 }], { minRows: 2, maxRows: 6, when: (v) => v.source === 'views' }),
+      source: choice('Inputs from', 'views', { views: 'My assumptions', data: 'Historical data' }), ...DATA_INPUTS, csv: csvInput(MAX_ASSETS), periods: PERIODS,
+      assets: rows('Assets', { name: { label: 'Asset', type: 'text' }, mu: { label: 'Expected return %', type: 'number', min: -100, max: 500 }, vol: { label: 'Volatility %', type: 'number', min: 0.01, max: 500 } }, [{ name: 'US stocks', mu: 7.5, vol: 16 }, { name: 'International stocks', mu: 7.8, vol: 18 }, { name: 'US bonds', mu: 4.4, vol: 5.5 }, { name: 'Gold', mu: 4.5, vol: 15 }], { minRows: 2, maxRows: MAX_ASSETS, when: (v) => v.source === 'views' }),
       corr: rows('Correlations', { a: { label: 'Asset row', type: 'number', min: 1, max: 6 }, b: { label: 'With row', type: 'number', min: 1, max: 6 }, rho: { label: 'Correlation', type: 'number', min: -1, max: 1 } }, [{ a: 1, b: 2, rho: 0.82 }, { a: 1, b: 3, rho: 0.15 }, { a: 1, b: 4, rho: 0.08 }, { a: 2, b: 3, rho: 0.2 }, { a: 2, b: 4, rho: 0.18 }, { a: 3, b: 4, rho: 0.25 }], { minRows: 1, maxRows: 15, help: 'Pairs you leave out are treated as uncorrelated.', when: (v) => v.source === 'views' }),
       rf: pct('Risk-free rate', 4, { min: -5, step: 0.1 }), seed: int('Random seed', 3, { max: 1e9 }),
     },
@@ -108,11 +113,11 @@ export const portfolio = [
       let [names, mu, cov]: [string[], number[], number[][]] = [[], [], []];
       let synthetic = false;
       if (v.source === 'data') {
-        const data = loadData(v.csv, v.csvKind, 2);
+        const data = loadData(v.csv, v.csvKind, 2, MAX_ASSETS);
         const per = Number(v.periods);
-        const keep = Math.min(6, data.names.length);
-        names = data.names.slice(0, keep); synthetic = data.synthetic;
-        const r = data.returns.slice(0, keep);
+        ({ names, synthetic } = data);
+        const r = data.returns;
+        r.forEach((x, i) => requireVariation(x, names[i]));
         mu = r.map((x) => mean(x) * per);
         cov = r.map((x) => r.map((y) => covariance(x, y) * per));
       } else {
@@ -125,7 +130,7 @@ export const portfolio = [
       const size = names.length;
       // Cholesky doubles as the test that the correlations are possible.
       const L = cov.map(() => Array<number>(size).fill(0));
-      for (let i = 0; i < size; i++) for (let j = 0; j <= i; j++) { const s = cov[i][j] - dot(L[i].slice(0, j), L[j].slice(0, j)); if (i === j) { if (s <= 1e-14) throw new InputError('These correlations cannot all hold at once. Move some of them toward zero.', 'corr'); L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j]; }
+      for (let i = 0; i < size; i++) for (let j = 0; j <= i; j++) { const s = cov[i][j] - dot(L[i].slice(0, j), L[j].slice(0, j)); if (i === j) { if (s <= 1e-14) throw v.source === 'data' ? new InputError(`${names[i]} is an exact combination of the other series. Remove it.`, 'csv') : new InputError('These correlations cannot all hold at once. Move some of them toward zero.', 'corr'); L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j]; }
       const risk = (w: number[]) => Math.sqrt(dot(w, matVec(cov, w)));
       const rf = v.rf / 100;
       // Long-only solution by an active-set search: with at most 6 assets,

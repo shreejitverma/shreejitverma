@@ -1,6 +1,6 @@
 import { curve } from './shared';
 import { bps, choice, date, flag, int, money, num, pct, rows, years } from '../fields';
-import { linspace, metric as m, n, p, range } from '../format';
+import { formatValue, linspace, metric as m, n, p, range } from '../format';
 import { addMonths, daysBetween, findRoots } from '../math/finance';
 import { normalSampler } from '../math/random';
 import { normCdf, normPdf, quantileSorted } from '../math/stats';
@@ -345,12 +345,12 @@ export const rates = [
       const tenors = [0.25, 0.5, 1, 2, 3, 5, 10];
       const mispriced = profit !== null && Math.abs(profit) > v.notional * 1e-5;
       return {
-        headline: m('f', 'No-arbitrage forward', f, 'num'),
-        metrics: [m('prem', 'Forward premium on the foreign currency', f / v.spot - 1, 'pct4'), m('points', 'Forward points', f - v.spot, 'num'), ...(profit !== null ? [m('gap', 'Quoted minus fair', v.market - f, 'num'), m('profit', 'Arbitrage profit at maturity', Math.abs(profit), 'money', 'Before transaction costs')] : [])],
+        headline: m('f', 'No-arbitrage forward', f, 'fx'),
+        metrics: [m('prem', 'Forward premium on the foreign currency', f / v.spot - 1, 'pct4'), m('points', 'Forward points', f - v.spot, 'fx'), ...(profit !== null ? [m('gap', 'Quoted minus fair', v.market - f, 'fx'), m('profit', 'Arbitrage profit at maturity', Math.abs(profit), 'money', 'Before transaction costs')] : [])],
         ...(profit !== null ? { verdict: mispriced ? { tone: 'warn', title: 'The quoted forward breaks parity', text: profit > 0 ? 'Borrow domestic, convert at spot, invest abroad, and sell the proceeds forward.' : 'Borrow foreign, convert at spot, invest at home, and buy the foreign currency forward.' } : { tone: 'good', title: 'The quoted forward is fair', text: 'No covered arbitrage at these rates.' } } : {}),
-        charts: [{ type: 'line', title: 'Forward sensitivity to each interest rate', x: { label: 'Rate change', format: 'pct' }, y: { label: 'Forward rate', format: 'num' }, series: [{ name: 'Domestic rate moves', points: shifts.map((s) => [s, at(s, 0)]) }, { name: 'Foreign rate moves', points: shifts.map((s) => [s, at(0, s)]) }] }],
-        tables: [{ title: 'Forward curve', columns: [{ label: 'Years', format: 'num' }, { label: 'Forward', format: 'num' }, { label: 'Premium', format: 'pct4' }], rows: tenors.map((t) => { const x = v.spot * ((1 + v.rd / 100) / (1 + v.rf / 100)) ** t; return [t, x, x / v.spot - 1]; }) }],
-        steps: [{ label: 'Forward', formula: 'S (1 + r_d)^T / (1 + r_f)^T', calc: `${n(v.spot)} × ${n(gd, 6)} / ${n(gf, 6)} = ${n(f)}` }],
+        charts: [{ type: 'line', title: 'Forward sensitivity to each interest rate', x: { label: 'Rate change', format: 'pct' }, y: { label: 'Forward rate', format: 'fx' }, series: [{ name: 'Domestic rate moves', points: shifts.map((s) => [s, at(s, 0)]) }, { name: 'Foreign rate moves', points: shifts.map((s) => [s, at(0, s)]) }] }],
+        tables: [{ title: 'Forward curve', columns: [{ label: 'Years', format: 'num' }, { label: 'Forward', format: 'fx' }, { label: 'Premium', format: 'pct4' }], rows: tenors.map((t) => { const x = v.spot * ((1 + v.rd / 100) / (1 + v.rf / 100)) ** t; return [t, x, x / v.spot - 1]; }) }],
+        steps: [{ label: 'Forward', formula: 'S (1 + r_d)^T / (1 + r_f)^T', calc: `${formatValue(v.spot, 'fx')} × ${n(gd, 6)} / ${n(gf, 6)} = ${formatValue(f, 'fx')}` }],
       };
     },
     formulas: [{ name: 'Covered parity', expr: 'F = S (1 + r_d)^T / (1 + r_f)^T' }],
@@ -371,12 +371,12 @@ export const rates = [
       const forward = spot * factor(days);
       const tenors = [1, 2, 3, 6, 9, 12].map((months) => { const d = daysBetween(v.start, addMonths(v.start, months)); return { months, d, f: spot * factor(d) }; });
       return {
-        headline: m('out', v.dir === 'forward' ? 'Forward rate' : 'Spot rate', v.dir === 'forward' ? forward : spot, 'num'),
-        metrics: [m('days', 'Days', days, 'int'), m('points', 'Forward points', forward - spot, 'num'), m('pips', 'Pips', (forward - spot) / Number(v.pip), 'num2'), m('ann', 'Annualized premium', ((forward / spot - 1) * 365) / days, 'pct'), m('value', 'Price currency amount at maturity', v.notional * forward, 'num2', 'In units of the price currency')],
+        headline: m('out', v.dir === 'forward' ? 'Forward rate' : 'Spot rate', v.dir === 'forward' ? forward : spot, 'fx'),
+        metrics: [m('days', 'Days', days, 'int'), m('points', 'Forward points', forward - spot, 'fx'), m('pips', 'Pips', (forward - spot) / Number(v.pip), 'num2'), m('ann', 'Annualized premium', ((forward / spot - 1) * 365) / days, 'pct'), m('value', 'Price currency amount at maturity', v.notional * forward, 'num2', 'In units of the price currency')],
         verdict: { tone: 'neutral', title: forward >= spot ? 'The base currency trades at a forward premium' : 'The base currency trades at a forward discount', text: 'The currency with the lower interest rate is always worth more forward.' },
-        charts: [{ type: 'line', title: 'Forward curve', x: { label: 'Months', format: 'int' }, y: { label: 'Rate', format: 'num' }, series: [{ name: 'Forward', points: [[0, spot], ...tenors.map((t): [number, number] => [t.months, t.f])] }] }],
-        tables: [{ title: 'Standard tenors', columns: [{ label: 'Tenor' }, { label: 'Date' }, { label: 'Days', format: 'int' }, { label: 'Forward', format: 'num' }, { label: 'Pips', format: 'num2' }], rows: tenors.map((t) => [`${t.months} month${t.months > 1 ? 's' : ''}`, addMonths(v.start, t.months), t.d, t.f, (t.f - spot) / Number(v.pip)]) }],
-        steps: [{ label: 'Forward', formula: 'S (1 + r_p d/basis) / (1 + r_b d/basis)', calc: `${n(spot)} × ${n(factor(days), 8)} = ${n(forward)}` }],
+        charts: [{ type: 'line', title: 'Forward curve', x: { label: 'Months', format: 'int' }, y: { label: 'Rate', format: 'fx' }, series: [{ name: 'Forward', points: [[0, spot], ...tenors.map((t): [number, number] => [t.months, t.f])] }] }],
+        tables: [{ title: 'Standard tenors', columns: [{ label: 'Tenor' }, { label: 'Date' }, { label: 'Days', format: 'int' }, { label: 'Forward', format: 'fx' }, { label: 'Pips', format: 'num2' }], rows: tenors.map((t) => [`${t.months} month${t.months > 1 ? 's' : ''}`, addMonths(v.start, t.months), t.d, t.f, (t.f - spot) / Number(v.pip)]) }],
+        steps: [{ label: 'Forward', formula: 'S (1 + r_p d/basis) / (1 + r_b d/basis)', calc: `${formatValue(spot, 'fx')} × ${n(factor(days), 8)} = ${formatValue(forward, 'fx')}` }],
       };
     },
     formulas: [{ name: 'Forward', expr: 'F = S (1 + r_p d/D_p) / (1 + r_b d/D_b)' }],
@@ -418,17 +418,18 @@ export const rates = [
         price = next;
       }
       const cheap = gap < 0;
+      const quote = v.asset === 'currency' ? 'fx' : 'money';
       const tolerance = Math.abs(gap) < fair * 1e-4;
       const deliveries = linspace(0, Math.max(1, v.t * 1.5), 40);
       return {
-        headline: m('fair', 'Fair futures price', fair, 'money'),
-        metrics: [m('gap', 'Quoted minus fair', gap, 'money', undefined, tolerance ? 'good' : 'warn'), m('arb', 'Arbitrage value per contract', Math.abs(gap) * v.multiplier, 'money', 'At delivery, before costs'), m('basis', 'Basis (spot minus futures)', v.s - v.market, 'money'), m('carry', 'Net cost of carry', carry, 'pct'), m('implied', 'Implied repo rate', Math.log(v.market / v.s) / v.t + income / 100, 'pct', 'Financing rate the quoted price implies'), m('notional', 'Notional exposure', v.market * v.multiplier * size, 'money0'), m('lev', 'Leverage on initial margin', need ? (v.market * v.multiplier * size) / need : null, 'x'), m('calls', 'Margin calls on this path', calls, 'int'), m('dep', 'Cash added on this path', deposited, 'money0')],
+        headline: m('fair', 'Fair futures price', fair, quote),
+        metrics: [m('gap', 'Quoted minus fair', gap, quote, undefined, tolerance ? 'good' : 'warn'), m('arb', 'Arbitrage value per contract', Math.abs(gap) * v.multiplier, 'money', 'At delivery, before costs'), m('basis', 'Basis (spot minus futures)', v.s - v.market, quote), m('carry', 'Net cost of carry', carry, 'pct'), m('implied', 'Implied repo rate', Math.log(v.market / v.s) / v.t + income / 100, 'pct', 'Financing rate the quoted price implies'), m('notional', 'Notional exposure', v.market * v.multiplier * size, 'money0'), m('lev', 'Leverage on initial margin', need ? (v.market * v.multiplier * size) / need : null, 'x'), m('calls', 'Margin calls on this path', calls, 'int'), m('dep', 'Cash added on this path', deposited, 'money0')],
         verdict: tolerance ? { tone: 'good', title: 'Priced at fair value', text: 'No carry arbitrage at these inputs.' } : cheap ? { tone: 'warn', title: 'Futures are cheap: reverse cash and carry', text: 'Buy the future, sell the asset short, and lend the proceeds until delivery.' } : { tone: 'warn', title: 'Futures are rich: cash and carry', text: 'Sell the future, borrow, and buy the asset to deliver.' },
         charts: [
-          { type: 'line', title: 'Fair futures curve', x: { label: 'Years to delivery', format: 'num' }, y: { label: 'Price', format: 'money' }, series: [{ name: 'Fair price', points: deliveries.map((t) => [t, v.s * Math.exp(carry * t)]) }], refs: [{ axis: 'y', value: v.s, label: 'Spot' }], note: carry >= 0 ? 'Upward sloping: contango.' : 'Downward sloping: backwardation.' },
+          { type: 'line', title: 'Fair futures curve', x: { label: 'Years to delivery', format: 'num' }, y: { label: 'Price', format: quote }, series: [{ name: 'Fair price', points: deliveries.map((t) => [t, v.s * Math.exp(carry * t)]) }], refs: [{ axis: 'y', value: v.s, label: 'Spot' }], note: carry >= 0 ? 'Upward sloping: contango.' : 'Downward sloping: backwardation.' },
           { type: 'line', title: 'Margin balance on a simulated price path', x: { label: 'Trading day', format: 'int' }, y: { label: 'Account balance', format: 'money0' }, series: [{ name: 'Balance after any top-up', points: path.map((r) => [r[0] as number, r[3] as number]) }], refs: [{ axis: 'y', value: floor, label: 'Maintenance' }], note: 'One random path. Change the seed for another.' },
         ],
-        tables: [{ title: 'Daily settlement', columns: [{ label: 'Day', format: 'int' }, { label: 'Settlement', format: 'money' }, { label: 'Day P&L', format: 'money0' }, { label: 'Balance', format: 'money0' }, { label: 'Margin call', format: 'money0' }], rows: path }],
+        tables: [{ title: 'Daily settlement', columns: [{ label: 'Day', format: 'int' }, { label: 'Settlement', format: quote }, { label: 'Day P&L', format: 'money0' }, { label: 'Balance', format: 'money0' }, { label: 'Margin call', format: 'money0' }], rows: path }],
       };
     },
     formulas: [{ name: 'Cost of carry', expr: 'F = S e^((r + u - q - y)T)' }],

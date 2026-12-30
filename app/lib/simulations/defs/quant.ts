@@ -1,7 +1,7 @@
 import { DATA_INPUTS, histogram } from './shared';
-import { SAMPLE_NOTE, TRADING_DAYS, loadData, sampleData } from '../data';
+import { SAMPLE_NOTE, TRADING_DAYS, loadData, requireVariation, sampleData } from '../data';
 import { choice, int, money, num, pct, rows } from '../fields';
-import { linspace, metric as m, n, p, range } from '../format';
+import { formatValue, linspace, metric as m, n, p, range } from '../format';
 import { invert, matVec, dot, ols } from '../math/linalg';
 import { normalSampler } from '../math/random';
 import { binomialCdf, chi2Sf, correlation, mean, normCdf, normInv, normPdf, quantileSorted, stdev, tInv, tPdf } from '../math/stats';
@@ -19,7 +19,9 @@ export const quant = [
       const sign = v.side === 'long' ? 1 : -1;
       const r = data.returns[v.column - 1].map((x) => sign * x);
       if (r.length < 30) throw new InputError('Risk estimates need at least 30 returns.', 'csv');
+      requireVariation(r, data.names[v.column - 1]);
       const [mu, sd] = [mean(r), stdev(r)];
+      const ratio = (es: number, limit: number) => (limit > 0 ? es / limit : null);
       const sorted = [...r].sort((a, b) => a - b);
       const [a, e] = [1 - v.varLevel / 100, 1 - v.esLevel / 100];
       const kurt = mean(r.map((x) => ((x - mu) / sd) ** 4)) - 3;
@@ -50,7 +52,7 @@ export const quant = [
         metrics: [m('es1', 'Expected shortfall, 1 day', cash(hist.es), 'money0'), m('var1', `${n(v.varLevel)}% VaR, 1 day`, cash(hist.v), 'money0'), m('varH', `${n(v.varLevel)}% VaR, ${v.horizon} days`, cash(hist.v) * H, 'money0'), m('tail', 'Tail heaviness (excess kurtosis)', kurt, 'num2', 'Zero for a normal distribution'), m('hits', 'Backtest exceptions', hits, 'int', `${n(T * a, 1)} expected in ${T} days`), m('kupiec', 'Kupiec test p-value', chi2Sf(lr, 1), 'pct', 'Below 5% rejects the model')],
         verdict: { tone, title: light, text: `${hits} exceptions in ${T} days against ${n(T * a, 1)} expected. ${tone === 'good' ? 'The normal VaR model is not rejected.' : 'The model understates risk, and a regulator would raise the capital multiplier.'}` },
         charts: [{ type: 'bar', title: 'Distribution of daily returns', x: { label: 'Daily return' }, y: { label: 'Days', format: 'int' }, categories: bins.centers.map((c) => p(c, 1)), series: [{ name: 'Days', values: bins.counts }] }, { type: 'line', title: 'Backtest: daily loss against the VaR forecast', x: { label: 'Day', format: 'int' }, y: { label: 'Loss', format: 'pct' }, series: [{ name: 'Daily loss', points: series.map((x) => [x.i, x.loss]) }, { name: 'VaR forecast', points: series.map((x) => [x.i, x.limit]) }] }],
-        tables: [{ title: 'Methods compared, one day', columns: [{ label: 'Method' }, { label: `VaR ${n(v.varLevel)}%`, format: 'money0' }, { label: `ES ${n(v.esLevel)}%`, format: 'money0' }, { label: 'ES / VaR', format: 'num2' }], rows: [['Historical simulation', cash(hist.v), cash(hist.es), hist.es / hist.v], ['Normal', cash(norm.v), cash(norm.es), norm.es / norm.v], [`Student t, ${n(df, 1)} df`, cash(stud.v), cash(stud.es), stud.es / stud.v]] }],
+        tables: [{ title: 'Methods compared, one day', columns: [{ label: 'Method' }, { label: `VaR ${n(v.varLevel)}%`, format: 'money0' }, { label: `ES ${n(v.esLevel)}%`, format: 'money0' }, { label: 'ES / VaR', format: 'num2' }], rows: [['Historical simulation', cash(hist.v), cash(hist.es), ratio(hist.es, hist.v)], ['Normal', cash(norm.v), cash(norm.es), ratio(norm.es, norm.v)], [`Student t, ${n(df, 1)} df`, cash(stud.v), cash(stud.es), ratio(stud.es, stud.v)]] }],
         warnings: [...(data.synthetic ? [SAMPLE_NOTE] : []), ...(sorted.length * e < 10 ? [`Only ${count} observations fall in the ES tail, so the historical estimate is noisy.`] : [])],
       };
     },
@@ -73,7 +75,7 @@ export const quant = [
         const draw = normalSampler(99);
         let h = 1e-4;
         r = range(1, 1000).map(() => { const x = Math.sqrt(h) * draw(); h = 2e-6 + 0.05 * x * x + (x < 0 ? 0.08 * x * x : 0) + 0.89 * h; return x; });
-      } else { const data = own ? loadData(v.csv, v.csvKind, 1) : sampleData(); if (v.column > data.names.length) throw new InputError(`Choose a column from 1 to ${data.names.length}.`, 'column'); r = data.returns[v.column - 1]; }
+      } else { const data = own ? loadData(v.csv, v.csvKind, 1) : sampleData(); if (v.column > data.names.length) throw new InputError(`Choose a column from 1 to ${data.names.length}.`, 'column'); r = data.returns[v.column - 1]; requireVariation(r, data.names[v.column - 1]); }
       if (r.length < 100) throw new InputError('GARCH needs at least 100 returns to fit.', 'csv');
       const mu = mean(r);
       const e = r.map((x) => x - mu);
@@ -95,10 +97,10 @@ export const quant = [
       const flat = -0.5 * e.length * (Math.log(2 * Math.PI * long) + 1);
       const lr = 2 * (best.l - flat);
       const z = e.map((x, i) => x / Math.sqrt(h[i]));
-      const acf = (xs: number[]) => { const s = xs.map((x) => x * x); return correlation(s.slice(1), s.slice(0, -1)); };
+      const acf = (xs: number[]) => { const s = xs.map((x) => x * x); const c = correlation(s.slice(1), s.slice(0, -1)); return Number.isFinite(c) ? c : null; };
       return {
         headline: m('now', 'Volatility forecast for tomorrow', annual(now), 'pct', 'Annualized'),
-        metrics: [m('long', 'Long-run volatility', annual(long), 'pct'), m('avg', `Average over ${v.days} days`, average, 'pct', 'The number to compare with implied volatility'), m('per', 'Persistence', persist, 'num', undefined, persist > 0.995 ? 'warn' : undefined), m('half', 'Half-life of a shock (days)', persist > 0 && persist < 1 ? Math.LN2 / -Math.log(persist) : null, 'num2'), m('a', 'α (reaction)', best.a, 'num'), ...(gjr ? [m('g', 'γ (extra reaction to losses)', best.g, 'num')] : []), m('b', 'β (memory)', best.b, 'num'), m('lr', 'Clustering test p-value', chi2Sf(Math.max(0, lr), gjr ? 3 : 2), 'pct4', 'Likelihood ratio against constant volatility'), m('acf', 'Clustering left after the fit', acf(z), 'num', `Was ${n(acf(e))} in the raw returns`)],
+        metrics: [m('long', 'Long-run volatility', annual(long), 'pct'), m('avg', `Average over ${v.days} days`, average, 'pct', 'The number to compare with implied volatility'), m('per', 'Persistence', persist, 'num', undefined, persist > 0.995 ? 'warn' : undefined), m('half', 'Half-life of a shock (days)', persist > 0 && persist < 1 ? Math.LN2 / -Math.log(persist) : null, 'num2'), m('a', 'α (reaction)', best.a, 'num'), ...(gjr ? [m('g', 'γ (extra reaction to losses)', best.g, 'num')] : []), m('b', 'β (memory)', best.b, 'num'), m('lr', 'Clustering test p-value', chi2Sf(Math.max(0, lr), gjr ? 3 : 2), 'pct4', 'Likelihood ratio against constant volatility'), m('acf', 'Clustering left after the fit', acf(z), 'num', `Was ${formatValue(acf(e), 'num')} in the raw returns`)],
         verdict: now > long * 1.1 ? { tone: 'warn', title: 'Volatility is above normal', text: 'The model expects it to fall back toward the long-run level.' } : now < long * 0.9 ? { tone: 'neutral', title: 'Volatility is below normal', text: 'The model expects it to rise toward the long-run level.' } : { tone: 'neutral', title: 'Volatility is near its long-run level', text: 'Little change is expected.' },
         charts: [{ type: 'line', title: 'Conditional volatility', x: { label: 'Day', format: 'int' }, y: { label: 'Annualized volatility', format: 'pct', zero: true }, series: [{ name: 'GARCH volatility', points: h.map((x, i) => [i, annual(x)]) }], refs: [{ axis: 'y', value: annual(long), label: 'Long run' }] }, { type: 'line', title: 'Forecast term structure', x: { label: 'Days ahead', format: 'int' }, y: { label: 'Annualized volatility', format: 'pct' }, series: [{ name: 'Forecast', points: forecast }], refs: [{ axis: 'y', value: annual(long), label: 'Long run' }] }, { type: 'line', title: 'Returns with a two-sigma band', x: { label: 'Day', format: 'int' }, y: { label: 'Daily return', format: 'pct' }, series: [{ name: 'Return', points: r.map((x, i) => [i, x]) }, { name: '+2σ', points: h.slice(0, -1).map((x, i) => [i, mu + 2 * Math.sqrt(x)]) }, { name: '-2σ', points: h.slice(0, -1).map((x, i) => [i, mu - 2 * Math.sqrt(x)]) }] }],
         warnings: own ? [] : [SAMPLE_NOTE],
@@ -173,14 +175,17 @@ export const quant = [
       else { const draw = normalSampler(2026); let [x, s] = [Math.log(50), 0]; const k = 0.5 ** (1 / v.half); for (let i = 0; i < 1000; i++) { x += 0.0002 + 0.012 * draw(); s = k * s + 0.02 * Math.sqrt(1 - k * k) * draw(); B.push(x); A.push(0.3 + 0.9 * x + s); } }
       const cut = Math.floor((A.length * v.train) / 100);
       if (cut < 30 || A.length - cut < 30) throw new InputError('Needs at least 30 observations on each side of the split.', 'csv');
-      const fit = ols(A.slice(0, cut), [B.slice(0, cut)]);
-      if (!fit) throw new InputError('Series B does not vary, so there is no hedge ratio.', 'csv');
+      requireVariation(A.slice(0, cut), 'Series A');
+      requireVariation(B.slice(0, cut), 'Series B');
+      const fit = ols(A.slice(0, cut), [B.slice(0, cut)])!;
       const [alpha, beta] = fit.coefficients;
       const spread = A.map((x, i) => x - alpha - beta * B[i]);
       const inside = spread.slice(0, cut);
+      requireVariation(inside, 'The spread between the two series');
       const [mu, sd] = [mean(inside), stdev(inside)];
       const z = spread.map((x) => (x - mu) / sd);
-      const lag = ols(inside.slice(1).map((x, i) => x - inside[i]), [inside.slice(0, -1)])!;
+      const lag = ols(inside.slice(1).map((x, i) => x - inside[i]), [inside.slice(0, -1)]);
+      if (!lag) throw new InputError('The spread changes too little in the training data to measure mean reversion.', 'csv');
       const speed = lag.coefficients[1];
       const halfLife = speed < 0 && speed > -1 ? Math.LN2 / -Math.log1p(speed) : null;
       let [pos, stopped, equity, trades, wins, open] = [0, 0, 0, 0, 0, 0];

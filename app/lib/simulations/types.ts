@@ -15,6 +15,7 @@ export type Format =
   | 'pct4'
   | 'num' // up to 4 decimals
   | 'num2'
+  | 'fx' // exchange rate, 6 significant digits
   | 'int'
   | 'x' // multiple, 2 decimals
   | 'bps' // value is already in basis points
